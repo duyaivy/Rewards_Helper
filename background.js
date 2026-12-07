@@ -452,7 +452,8 @@ async function ensureDefaultCustomTopicsSeeded() {
 }
 
 /**
- * Sanitizes a Daily Set destination URL, restricting it to HTTPS on bing.com / *.bing.com.
+ * Sanitizes a Rewards activity destination URL, restricting it to HTTPS on
+ * official Microsoft Rewards destination domains (bing.com, msn.com, microsoft.com, microsoftstart.com).
  * @param {unknown} rawUrl - Raw URL or relative path from Rewards page/API.
  * @returns {string} Sanitized HTTPS URL or empty string if disallowed.
  */
@@ -463,7 +464,8 @@ function sanitizeDailySetUrl(rawUrl) {
     const parsed = new URL(str, 'https://rewards.bing.com');
     if (parsed.protocol !== 'https:') return '';
     const host = parsed.hostname.toLowerCase();
-    if (host === 'bing.com' || host.endsWith('.bing.com')) {
+    const allowedDomains = ['bing.com', 'msn.com', 'microsoft.com', 'microsoftstart.com'];
+    if (allowedDomains.some((d) => host === d || host.endsWith(`.${d}`))) {
       return parsed.href;
     }
     return '';
@@ -2212,12 +2214,11 @@ async function runActivityTasksOnTab({
 
     const item = items[idx];
     const title = (item && item.title) ? String(item.title).trim() : `${phaseTitle} task`;
-    const desc = (item && item.description) ? String(item.description).trim() : '';
 
-    let targetUrl = sanitizeDailySetUrl(item && item.destinationUrl);
+    const targetUrl = sanitizeDailySetUrl(item && item.destinationUrl);
     if (!targetUrl) {
-      const query = title.length < 6 && desc ? `${title} ${desc}` : title;
-      targetUrl = buildBingUrl(query || `Microsoft Rewards ${phaseTitle}`);
+      console.warn(`${logPrefix} Bỏ qua "${title}" vì không tìm thấy liên kết đích hợp lệ từ trang Rewards.`);
+      continue;
     }
 
     const shortTitle = title.length > 28 ? `${title.slice(0, 28)}…` : title;

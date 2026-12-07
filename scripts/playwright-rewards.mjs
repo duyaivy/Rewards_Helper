@@ -218,13 +218,14 @@ function buildBingVisualSearchUrl(imageUrl) {
   return `https://www.bing.com/images/search?view=detailv2&iss=sbi&form=SBIVSP&sbisrc=UrlPaste&q=imgurl:${encodeURIComponent(imageUrl)}`;
 }
 
-function sanitizeHttpsBingUrl(rawUrl) {
+function sanitizeRewardsTaskUrl(rawUrl) {
   if (!rawUrl) return '';
   try {
     const parsed = new URL(rawUrl, 'https://rewards.bing.com');
     if (parsed.protocol !== 'https:') return '';
     const h = parsed.hostname.toLowerCase();
-    return h === 'bing.com' || h.endsWith('.bing.com') ? parsed.href : '';
+    const allowedDomains = ['bing.com', 'msn.com', 'microsoft.com', 'microsoftstart.com'];
+    return allowedDomains.some((d) => h === d || h.endsWith(`.${d}`)) ? parsed.href : '';
   } catch (_e) {
     return '';
   }
@@ -339,8 +340,12 @@ async function main() {
     const pendingDaily = (status.dailySet?.items || []).filter((i) => i && !i.complete);
     for (let i = 0; i < pendingDaily.length; i++) {
       const item = pendingDaily[i];
-      const url = sanitizeHttpsBingUrl(item.destinationUrl) || buildBingSearchUrl(item.title);
-      console.log(`[Daily Set ${i + 1}/${pendingDaily.length}] ${item.title}`);
+      const url = sanitizeRewardsTaskUrl(item.destinationUrl);
+      if (!url) {
+        console.warn(`[Daily Set ${i + 1}/${pendingDaily.length}] Bỏ qua "${item.title}" vì không có link trực tiếp hợp lệ.`);
+        continue;
+      }
+      console.log(`[Daily Set ${i + 1}/${pendingDaily.length}] ${item.title} -> ${url}`);
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       await stepDelay();
     }
@@ -349,8 +354,12 @@ async function main() {
     const pendingKeep = (status.keepEarning?.items || []).filter((i) => i && !i.complete && i.points > 0);
     for (let i = 0; i < pendingKeep.length; i++) {
       const item = pendingKeep[i];
-      const url = sanitizeHttpsBingUrl(item.destinationUrl) || buildBingSearchUrl(item.title);
-      console.log(`[Keep earning ${i + 1}/${pendingKeep.length}] (+${item.points}) ${item.title}`);
+      const url = sanitizeRewardsTaskUrl(item.destinationUrl);
+      if (!url) {
+        console.warn(`[Keep earning ${i + 1}/${pendingKeep.length}] Bỏ qua "${item.title}" vì không có link trực tiếp hợp lệ.`);
+        continue;
+      }
+      console.log(`[Keep earning ${i + 1}/${pendingKeep.length}] (+${item.points}) ${item.title} -> ${url}`);
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       await stepDelay();
     }
