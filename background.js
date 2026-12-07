@@ -1385,68 +1385,575 @@ async function getCachedRewardsStatusToday() {
 }
 
 /**
- * Waits for an open `rewards.bing.com/earn` tab to finish SSO redirects & loading,
- * retrying `executeScript` across transient `login.windows.net`/`login.live.com` redirects.
+ * Selects today's Daily Set array from a date-keyed map (supporting local/UTC MM/DD/YYYY,
+ * YYYY-MM-DD, DD/MM/YYYY, closest date within 24h, or a single available date group).
+ * @param {Record<string, Array<object>>} groupedByDate - Date-keyed Daily Set map.
+ * @returns {Array<object>|null}
+ */
+function pickDailySetListForToday(groupedByDate) {
+  if (!groupedByDate || typeof groupedByDate !== 'object') return null;
+
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  const mRaw = String(now.getMonth() + 1);
+  const dRaw = String(now.getDate());
+  const umm = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const udd = String(now.getUTCDate()).padStart(2, '0');
+  const uyyyy = now.getUTCFullYear();
+
+  const candidateKeys = [
+    `${mm}/${dd}/${yyyy}`,
+    `${mRaw}/${dRaw}/${yyyy}`,
+    `${yyyy}-${mm}-${dd}`,
+    `${dd}/${mm}/${yyyy}`,
+    `${umm}/${udd}/${uyyyy}`,
+    `${uyyyy}-${umm}-${udd}`,
+    `${udd}/${umm}/${uyyyy}`,
+  ];
+
+  for (const k of candidateKeys) {
+    if (Array.isArray(groupedByDate[k]) && groupedByDate[k].length > 0) {
+      return groupedByDate[k];
+    }
+  }
+
+  const todayMid = new Date(yyyy, now.getMonth(), now.getDate()).getTime();
+  let bestDiff = Infinity;
+  let bestList = null;
+  for (const k of Object.keys(groupedByDate)) {
+    const arr = groupedByDate[k];
+    if (!Array.isArray(arr) || arr.length === 0) continue;
+    let dTime = NaN;
+    let m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) {
+      dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
+    } else {
+      m = k.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (m) {
+        dTime = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+      }
+    }
+    if (!Number.isFinite(dTime)) continue;
+    const diff = Math.abs(dTime - todayMid);
+    if (diff <= 24 * 60 * 60 * 1000 && diff < bestDiff) {
+      bestDiff = diff;
+      bestList = arr;
+    }
+  }
+  if (bestList) return bestList;
+
+  const nonEmptyKeys = Object.keys(groupedByDate).filter(
+    (k) => Array.isArray(groupedByDate[k]) && groupedByDate[k].length > 0
+  );
+  if (nonEmptyKeys.length === 1) {
+    return groupedByDate[nonEmptyKeys[0]];
+  }
+  return null;
+}
+
+/**
+ * Parses Next.js RSC (`self.__next_f.push([1,"..."])`) payloads embedded in
+ * `https://rewards.bing.com/earn` HTML without needing DOM scripting.
+ * Extracts Desktop Bing search (`pointbreakdown`), Daily Set Streak, Keep earning
+ * (`activityCards` with points > 0), and Visual Search Streak (when rendered).
+ * @param {string} html - Raw HTML response from `https://rewards.bing.com/earn`.
+ * @returns {{ desktop: object|null, dailySet: object|null, keepEarning: object|null, visualSearch: object|null, chunkCount: number }}
+ */
+function parseEarnHtmlRsc(html) {
+  const source = typeof html === 'string' ? html : '';
+  const chunks = [];
+  const pushRe = /self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)/g;
+  let match;
+  while ((match = pushRe.exec(source)) !== null) {
+    try {
+      chunks.push(JSON.parse(`"${match[1]}"`));
+    } catch (_e) {
+      // Ignore malformed chunk
+    }
+  }
+
+  const joined = chunks.join('\n');
+  const lines = joined.split('\n');
+
+  let desktop = null;
+  const dailyByDate = Object.create(null);
+  const dailySeenByDate = Object.create(null);
+  const keepItems = [];
+  const keepSeen = new Set();
+  let visualMatch = null;
+  let bestVisualLen = Infinity;
+  let visualFallback = null;
+
+  const collectRscChildrenText = (node, maxLen = 500) => {
+    const parts = [];
+    let len = 0;
+
+    const visit = (cur, depth) => {
+      if (depth > 25 || len > maxLen || cur === null || cur === undefined) return;
+      if (typeof cur === 'string') {
+        const trimmed = cur.trim();
+        if (!trimmed || trimmed.startsWith('$')) return;
+        parts.push(trimmed);
+        len += trimmed.length + 1;
+        return;
+      }
+      if (typeof cur === 'number') {
+        const s = String(cur);
+        parts.push(s);
+        len += s.length + 1;
+        return;
+      }
+      if (Array.isArray(cur)) {
+        if (cur[0] === '$' && cur.length >= 4 && cur[3] && typeof cur[3] === 'object') {
+          if (cur[3].children !== undefined) {
+            visit(cur[3].children, depth + 1);
+          }
+          return;
+        }
+        for (let i = 0; i < cur.length; i++) {
+          visit(cur[i], depth + 1);
+          if (len > maxLen) return;
+        }
+      }
+    };
+
+    visit(node, 0);
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
+  };
+
+  const walk = (node, depth) => {
+    if (depth > 40 || node === null || node === undefined || typeof node !== 'object') return;
+
+    if (Array.isArray(node)) {
+      // Check rendered React element subtrees for Visual Search Streak card
+      if (node[0] === '$' && node.length >= 4 && node[3] && typeof node[3] === 'object') {
+        const txt = collectRscChildrenText(node, 480);
+        if (
+          txt &&
+          txt.length <= 450 &&
+          /Visual\s+Search\s+Streak|Tìm\s+kiếm\s+(?:bằng\s+)?hình\s+ảnh/i.test(txt)
+        ) {
+          const ratio = txt.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+          if (ratio && txt.length < bestVisualLen) {
+            bestVisualLen = txt.length;
+            visualMatch = {
+              available: true,
+              completed: Number(ratio[1]),
+              total: Number(ratio[2]),
+              destinationUrl: '',
+            };
+          } else if (!visualFallback && /(?:\b|\d)completed\b|đã hoàn thành|hoàn tất/i.test(txt)) {
+            visualFallback = {
+              available: true,
+              completed: 1,
+              total: 1,
+              destinationUrl: '',
+            };
+          }
+        }
+      }
+
+      for (let i = 0; i < node.length; i++) {
+        walk(node[i], depth + 1);
+      }
+      return;
+    }
+
+    // 1) Points breakdown -> Desktop Bing search
+    const counters =
+      (node.type === 'pointbreakdown' && node.model && node.model.pointsCounters) ||
+      node.pointsCounters;
+    if (
+      !desktop &&
+      counters &&
+      typeof counters === 'object' &&
+      counters.pc &&
+      typeof counters.pc === 'object' &&
+      typeof counters.pc.max === 'number' &&
+      counters.pc.max > 0
+    ) {
+      desktop = {
+        ok: true,
+        pointProgress: typeof counters.pc.progress === 'number' ? counters.pc.progress : 0,
+        pointProgressMax: counters.pc.max,
+        todayPoints: typeof counters.totalPoints === 'number' ? counters.totalPoints : null,
+      };
+    }
+
+    // 2) Daily Set offer object
+    if (
+      typeof node.title === 'string' &&
+      typeof node.destination === 'string' &&
+      ((typeof node.offerId === 'string' && /dailyset/i.test(node.offerId)) ||
+        (typeof node.date === 'string' && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(node.date)))
+    ) {
+      const dateKey = typeof node.date === 'string' && node.date.trim() ? node.date.trim() : 'today';
+      if (!dailyByDate[dateKey]) {
+        dailyByDate[dateKey] = [];
+        dailySeenByDate[dateKey] = new Set();
+      }
+      const dedupeKey = String(node.offerId || node.title).trim().toLowerCase();
+      if (dedupeKey && !dailySeenByDate[dateKey].has(dedupeKey)) {
+        dailySeenByDate[dateKey].add(dedupeKey);
+        dailyByDate[dateKey].push({
+          title: node.title.trim(),
+          description: typeof node.description === 'string' ? node.description.trim() : '',
+          destinationUrl: node.destination.trim(),
+          complete: Boolean(node.isCompleted),
+          points: typeof node.points === 'number' && Number.isFinite(node.points) ? node.points : null,
+          promotionType: 'daily_set_rsc',
+        });
+      }
+    }
+
+    // 3) Keep earning activityCards (strictly point-giving, non-DailySet)
+    if (Array.isArray(node.activityCards)) {
+      for (const card of node.activityCards) {
+        if (!card || typeof card !== 'object') continue;
+        if (typeof card.title !== 'string' || typeof card.destination !== 'string') continue;
+        if (typeof card.points !== 'number' || !Number.isFinite(card.points) || card.points <= 0) continue;
+        if (typeof card.offerId === 'string' && /dailyset/i.test(card.offerId)) continue;
+        const dedupeKey = String(card.offerId || card.title).trim().toLowerCase();
+        if (!dedupeKey || keepSeen.has(dedupeKey)) continue;
+        keepSeen.add(dedupeKey);
+        keepItems.push({
+          title: card.title.trim(),
+          description: typeof card.description === 'string' ? card.description.trim() : '',
+          destinationUrl: card.destination.trim(),
+          complete: Boolean(card.isCompleted),
+          points: card.points,
+          promotionType: 'keep_earning_rsc',
+        });
+        if (keepItems.length >= 12) break;
+      }
+    }
+
+    for (const key of Object.keys(node)) {
+      if (key === 'messages') continue; // Skip i18n dictionary to prevent false positives
+      walk(node[key], depth + 1);
+    }
+  };
+
+  for (const line of lines) {
+    const colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const prefix = line.slice(0, colonIdx);
+    if (!/^[0-9a-f]+$/i.test(prefix)) continue;
+    const payload = line.slice(colonIdx + 1);
+    if (!payload || (payload[0] !== '[' && payload[0] !== '{')) continue;
+    try {
+      const parsed = JSON.parse(payload);
+      walk(parsed, 0);
+    } catch (_e) {
+      // Ignore non-JSON flight payload
+    }
+  }
+
+  let dailySet = null;
+  const todayDailyList = pickDailySetListForToday(dailyByDate);
+  if (Array.isArray(todayDailyList) && todayDailyList.length > 0) {
+    dailySet = {
+      total: todayDailyList.length,
+      completed: todayDailyList.filter((i) => i.complete).length,
+      items: todayDailyList,
+    };
+  }
+
+  let keepEarning = null;
+  if (keepItems.length > 0) {
+    keepEarning = {
+      totalPoints: keepItems.reduce((acc, i) => acc + (i.points || 0), 0),
+      earnedPoints: keepItems.reduce((acc, i) => acc + (i.complete ? (i.points || 0) : 0), 0),
+      total: keepItems.length,
+      completed: keepItems.filter((i) => i.complete).length,
+      items: keepItems,
+    };
+  }
+
+  return {
+    desktop,
+    dailySet,
+    keepEarning,
+    visualSearch: visualMatch || visualFallback,
+    chunkCount: chunks.length,
+  };
+}
+
+/**
+ * Fetches `/api/getuserinfo?type=1` directly from the service worker (parsing raw text as JSON
+ * even when Microsoft returns `Content-Type: text/plain; charset=utf-8`) to supplement any
+ * missing sections from `/earn` RSC.
+ * @param {AbortSignal} [signal] - Optional abort signal.
+ * @returns {Promise<{ desktop: object|null, dailySet: object|null, keepEarning: object|null, availablePoints: number|null }|null>}
+ */
+async function fetchRewardsApiSupplemental(signal) {
+  const ctrl = new AbortController();
+  const onParentAbort = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) return null;
+    signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+
+  try {
+    const res = await fetch('https://rewards.bing.com/api/getuserinfo?type=1', {
+      method: 'GET',
+      credentials: 'include',
+      redirect: 'follow',
+      cache: 'no-store',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    const json = JSON.parse(text);
+    const dashboard = json && json.dashboard;
+    if (!dashboard || typeof dashboard !== 'object') return null;
+
+    let desktop = null;
+    const uStatus = dashboard.userStatus || (json && json.userStatus);
+    const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
+    if (Array.isArray(pc) && pc.length > 0) {
+      let p = 0;
+      let m = 0;
+      for (const item of pc) {
+        if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
+        if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
+      }
+      if (m > 0) {
+        desktop = { ok: true, pointProgress: p, pointProgressMax: m, todayPoints: null };
+      }
+    }
+
+    return {
+      desktop,
+      dailySet: extractDailySetFromDashboardApi(dashboard),
+      keepEarning: extractKeepEarningFromDashboardApi(dashboard),
+      availablePoints:
+        uStatus && typeof uStatus.availablePoints === 'number' ? uStatus.availablePoints : null,
+    };
+  } catch (_e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onParentAbort);
+  }
+}
+
+/**
+ * Fetches `https://rewards.bing.com/earn` directly from the service worker (using existing
+ * `https://rewards.bing.com/*` host permission) and parses Next.js RSC data without tab scripting.
+ * Works identically on both Microsoft Edge and Google Chrome.
+ * @param {AbortSignal} [signal] - Optional abort signal.
+ * @returns {Promise<object>}
+ */
+async function fetchRewardsStatusDirectly(signal) {
+  const ctrl = new AbortController();
+  const onParentAbort = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) {
+      return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
+    }
+    signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+
+  try {
+    const res = await fetch(REWARDS_EARN_URL, {
+      method: 'GET',
+      credentials: 'include',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: ctrl.signal,
+    });
+
+    let finalHost = '';
+    try {
+      finalHost = new URL(res.url).hostname.toLowerCase();
+    } catch (_e) {
+      finalHost = '';
+    }
+
+    if (!res.ok || !finalHost.endsWith('rewards.bing.com')) {
+      return {
+        ok: false,
+        reason: 'not_logged_in',
+        error: 'Chưa đăng nhập Microsoft Rewards.',
+      };
+    }
+
+    const html = await res.text();
+    const parsed = parseEarnHtmlRsc(html);
+
+    let desktop = parsed.desktop;
+    let dailySet = parsed.dailySet;
+    let keepEarning = parsed.keepEarning;
+    const visualSearch = parsed.visualSearch;
+    let availablePoints = null;
+
+    if (!desktop || !dailySet || !keepEarning) {
+      const sup = await fetchRewardsApiSupplemental(signal);
+      if (sup) {
+        if (!desktop && sup.desktop) desktop = sup.desktop;
+        if (!dailySet && sup.dailySet) dailySet = sup.dailySet;
+        if (!keepEarning && sup.keepEarning) keepEarning = sup.keepEarning;
+        if (typeof sup.availablePoints === 'number') availablePoints = sup.availablePoints;
+      }
+    }
+
+    const hasAny =
+      Boolean(desktop) ||
+      Boolean(dailySet && (dailySet.total > 0 || (dailySet.items && dailySet.items.length > 0))) ||
+      Boolean(keepEarning && keepEarning.total > 0) ||
+      Boolean(visualSearch);
+
+    if (!hasAny) {
+      return {
+        ok: false,
+        reason: 'parse_empty',
+        error: 'Chưa đọc được dữ liệu Rewards.',
+        diag: { source: 'direct_fetch', chunkCount: parsed.chunkCount, htmlLen: html.length },
+      };
+    }
+
+    const diag = {
+      source: 'direct_fetch',
+      chunkCount: parsed.chunkCount,
+      hasDesktop: Boolean(desktop),
+      hasDailySet: Boolean(dailySet),
+      hasKeepEarning: Boolean(keepEarning),
+      hasVisualSearch: Boolean(visualSearch),
+    };
+
+    const normalized = buildRewardsStatus(
+      desktop ? desktop.pointProgress : 0,
+      desktop ? desktop.pointProgressMax : 0,
+      {
+        todayPoints: desktop ? desktop.todayPoints : null,
+        availablePoints,
+        dailySet,
+        keepEarning,
+        visualSearch,
+        diag,
+      }
+    );
+    await saveLastRewardsStatus(normalized);
+    console.log('[Rewards Helper] direct fetch OK:', diag);
+    return normalized;
+  } catch (err) {
+    if (signal && signal.aborted) {
+      return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
+    }
+    return {
+      ok: false,
+      reason: 'not_logged_in',
+      error: 'Không thể kết nối trực tiếp Microsoft Rewards.',
+      diag: { source: 'direct_fetch_error', message: err && err.message ? err.message : String(err) },
+    };
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onParentAbort);
+  }
+}
+
+/**
+ * Reads Rewards status using direct `fetch` first (Edge & Chrome safe), falling back to
+ * waiting on the `rewards.bing.com/earn` tab for silent SSO and Chrome DOM scripting if needed.
  * @param {number} tabId - Open tab ID.
  * @param {AbortSignal} [signal] - Optional abort signal.
  * @returns {Promise<object>}
  */
 async function scrapeRewardsDesktopFromTab(tabId, signal) {
+  const directFirst = await fetchRewardsStatusDirectly(signal);
+  if (directFirst && directFirst.ok) {
+    return directFirst;
+  }
+  if ((signal && signal.aborted) || tabClosedMidSession || stopRequested) {
+    return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
+  }
+
   const deadline = Date.now() + REWARDS_SCRAPE_DEADLINE_MS;
   await waitForTabComplete(tabId, 5000, signal);
 
   let lastErrMsg = '';
   let hydratedRetries = 0;
+  let scriptingBlocked = false;
 
   while (Date.now() < deadline) {
     if ((signal && signal.aborted) || tabClosedMidSession || stopRequested) {
       return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
     }
 
-    try {
-      const results = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: extractRewardsFromEarnPage,
-      });
-      const raw = results && results[0] && results[0].result;
-
-      if (raw && raw.ok) {
-        const normalized = buildRewardsStatus(raw.pointProgress, raw.pointProgressMax, {
-          todayPoints: raw.todayPoints,
-          dailySet: raw.dailySet,
-          keepEarning: raw.keepEarning,
-          visualSearch: raw.visualSearch,
-          diag: raw.diag,
-        });
-        await saveLastRewardsStatus(normalized);
-        console.log('[Rewards Helper] scrape OK:', raw.diag || {});
-        return normalized;
-      }
-
-      if (raw && raw.reason === 'sso_redirect') {
-        await abortableSleep(800, signal);
-        await waitForTabComplete(tabId, 3000, signal);
-        continue;
-      }
-
-      if (raw && raw.diag && typeof raw.diag.textLen === 'number' && raw.diag.textLen < 80 && hydratedRetries < 2 && deadline - Date.now() > 3000) {
-        hydratedRetries++;
-        await abortableSleep(1000, signal);
-        continue;
-      }
-
-      console.warn('[Rewards Helper] scrape failed:', (raw && raw.diag) || (raw && raw.error) || 'unknown');
-      return {
-        ok: false,
-        reason: (raw && raw.reason) || 'not_logged_in',
-        error: (raw && raw.error) || 'Chưa đăng nhập Microsoft Rewards.',
-      };
-    } catch (scriptErr) {
-      lastErrMsg = scriptErr && scriptErr.message ? scriptErr.message : String(scriptErr || '');
-      if (deadline - Date.now() <= 800) break;
-      await abortableSleep(800, signal);
-      await waitForTabComplete(tabId, 3000, signal);
+    // Re-try direct fetch first on every iteration (succeeds immediately once tab finishes silent SSO)
+    const direct = await fetchRewardsStatusDirectly(signal);
+    if (direct && direct.ok) {
+      return direct;
     }
+    if ((signal && signal.aborted) || tabClosedMidSession || stopRequested) {
+      return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
+    }
+
+    if (direct && direct.reason === 'not_logged_in') {
+      if (deadline - Date.now() <= 1200) break;
+      await abortableSleep(1200, signal);
+      await waitForTabComplete(tabId, 3000, signal);
+      continue;
+    }
+
+    // Chrome-only fallback: if direct fetch returned 200 HTML but parse_empty, try DOM executeScript
+    if (!scriptingBlocked && direct && direct.reason === 'parse_empty') {
+      try {
+        const results = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: extractRewardsFromEarnPage,
+        });
+        const raw = results && results[0] && results[0].result;
+
+        if (raw && raw.ok) {
+          const normalized = buildRewardsStatus(raw.pointProgress, raw.pointProgressMax, {
+            todayPoints: raw.todayPoints,
+            dailySet: raw.dailySet,
+            keepEarning: raw.keepEarning,
+            visualSearch: raw.visualSearch,
+            diag: raw.diag,
+          });
+          await saveLastRewardsStatus(normalized);
+          console.log('[Rewards Helper] scrape OK:', raw.diag || {});
+          return normalized;
+        }
+
+        if (raw && raw.reason === 'sso_redirect') {
+          await abortableSleep(800, signal);
+          await waitForTabComplete(tabId, 3000, signal);
+          continue;
+        }
+
+        if (raw && raw.diag && typeof raw.diag.textLen === 'number' && raw.diag.textLen < 80 && hydratedRetries < 2 && deadline - Date.now() > 3000) {
+          hydratedRetries++;
+          await abortableSleep(1000, signal);
+          continue;
+        }
+
+        console.warn('[Rewards Helper] scrape failed:', (raw && raw.diag) || (raw && raw.error) || 'unknown');
+        return {
+          ok: false,
+          reason: (raw && raw.reason) || 'not_logged_in',
+          error: (raw && raw.error) || 'Chưa đăng nhập Microsoft Rewards.',
+        };
+      } catch (scriptErr) {
+        lastErrMsg = scriptErr && scriptErr.message ? scriptErr.message : String(scriptErr || '');
+        if (/cannot be scripted|extensions gallery/i.test(lastErrMsg)) {
+          scriptingBlocked = true;
+          console.warn('[Rewards Helper] Tab scripting restricted by browser; using direct fetch only.');
+        }
+      }
+    }
+
+    if (deadline - Date.now() <= 800) break;
+    await abortableSleep(800, signal);
+    await waitForTabComplete(tabId, 3000, signal);
   }
 
   console.warn('[Rewards Helper] scrape timed out / SSO required:', lastErrMsg || 'deadline exceeded');
@@ -1458,11 +1965,17 @@ async function scrapeRewardsDesktopFromTab(tabId, signal) {
 }
 
 /**
- * Opens a temporary background tab to `rewards.bing.com/earn`, reads Desktop search progress,
- * persists the snapshot, and closes the temporary tab.
+ * Checks Desktop search, Daily Set, Keep earning, and Visual Search progress directly via `fetch`
+ * first (no tab needed when already signed in); only opens a temporary background tab to
+ * `rewards.bing.com/earn` if silent SSO refresh or fallback is required.
  * @returns {Promise<object>}
  */
 async function checkRewardsDesktopInBackgroundTab() {
+  const direct = await fetchRewardsStatusDirectly();
+  if (direct && direct.ok) {
+    return direct;
+  }
+
   let tempTab = null;
   try {
     tempTab = await chrome.tabs.create({ url: REWARDS_EARN_URL, active: false });
@@ -2404,22 +2917,30 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
     for (let round = 0; round < MAX_AUTO_TOPUP_ROUNDS; round++) {
       if (stopRequested || tabClosedMidSession) break;
 
-      if (round > 0) {
-        try {
-          await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
-        } catch (_navErr) {
-          tabClosedMidSession = true;
-          activeTabId = null;
-          break;
-        }
-      }
-
       sessionPhase = 'checking';
       sessionPhaseLabel = 'Đang kiểm tra Rewards, Daily Set & Streaks...';
       await persistSessionState();
       sendStatus();
 
-      let rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+      let rewards = null;
+      if (round > 0) {
+        await abortableSleep(1200, signal);
+        if (stopRequested || tabClosedMidSession) break;
+        rewards = await fetchRewardsStatusDirectly(signal);
+        if (stopRequested || tabClosedMidSession) break;
+        if (!rewards || !rewards.ok) {
+          try {
+            await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
+          } catch (_navErr) {
+            tabClosedMidSession = true;
+            activeTabId = null;
+            break;
+          }
+          rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+        }
+      } else {
+        rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+      }
       if (stopRequested || tabClosedMidSession) break;
 
       if (!rewards.ok) {
