@@ -2,178 +2,571 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <title>Cài đặt Rewards Helper</title>
+  <title>Cài đặt Rewards Helper · by duyaivy</title>
   <style>
+    *, *::before, *::after { box-sizing: border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: #f0f2f5;
+      background-color: #f1f5f9;
+      color: #0f172a;
       margin: 0;
-      display: flex;
-      height: 100vh;
-      overflow: hidden;
-    }
-    .sidebar {
-      width: 220px;
-      background-color: #fff;
-      padding: 20px;
-      box-shadow: 2px 0 5px rgba(0,0,0,0.1);
+      min-height: 100vh;
       display: flex;
       flex-direction: column;
     }
-    .sidebar h2 {
-      text-align: center;
-      color: #0078D4;
-      margin-top: 0;
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #f8fafc;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
     }
-    .sidebar nav ul {
-      list-style: none;
-      padding: 0;
+    .topbar-inner {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 118, 110, 0.25);
+      border: 1px solid rgba(45, 212, 191, 0.35);
+      border-radius: 10px;
+    }
+    .brand-text {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .brand-text h2 {
       margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      color: #fff;
     }
-    .sidebar nav li a {
+    .author-pill {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    #sidebar-nav ul {
+      list-style: none;
+      padding: 4px;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 10px;
+      flex-wrap: wrap;
+    }
+    #sidebar-nav li a {
       display: block;
-      padding: 12px 15px;
+      padding: 8px 14px;
       text-decoration: none;
-      color: #4b4f56;
-      border-radius: 6px;
+      color: #cbd5e1;
+      border-radius: 7px;
       font-weight: 500;
+      font-size: 13.5px;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
-    .sidebar nav li a:hover {
-      background-color: #f0f2f5;
+    #sidebar-nav li a:hover {
+      background-color: rgba(255, 255, 255, 0.09);
+      color: #fff;
     }
-    .sidebar nav li a.active {
-      background-color: #e7f3fe;
-      color: #0078D4;
-      font-weight: bold;
-    }
-    .signature {
-      margin-top: auto;
-      text-align: center;
-      font-size: 0.9em;
-      color: #6b6f76;
+    #sidebar-nav li a.active {
+      background-color: #0f766e;
+      color: #fff;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(15, 118, 110, 0.35);
     }
     .content {
       flex-grow: 1;
-      padding: 20px 40px;
-      overflow-y: auto;
+      width: 100%;
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 32px 24px 56px;
     }
-    h1 { color: #1d2129; }
-    .form-group { margin-bottom: 22px; }
-    label { display: block; margin-bottom: 8px; font-weight: bold; color: #4b4f56; }
-    input[type="file"], input[type="number"], textarea { width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #dddfe2; box-sizing: border-box; }
-    button { padding: 10px 15px; font-weight: bold; color: #fff; background-color: #0078D4; border: none; border-radius: 6px; cursor: pointer; }
-    #status {
-      position: fixed;
-      bottom: 20px;
-      right: 40px;
-      background-color: #28a745;
-      color: #fff;
-      font-weight: bold;
-      text-align: center;
-      padding: 10px 20px;
-      border-radius: 6px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    .content-section {
       display: none;
     }
-    #status.error { background-color: #dc3545; }
-    .radio-group label { display: inline-block; margin-right: 15px; font-weight: normal; }
-    .sub-setting { margin-left: 25px; margin-top: 10px; display: none; }
-    .content-section { display: none; }
     .content-section.active { display: block; }
+    .section-head {
+      margin-bottom: 18px;
+    }
+    .section-head h1 {
+      color: #0f172a;
+      font-size: 24px;
+      font-weight: 700;
+      margin: 0 0 6px;
+      letter-spacing: -0.3px;
+    }
+    .section-subtitle {
+      margin: 0;
+      font-size: 13.5px;
+      color: #475569;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .form-group { margin-bottom: 22px; }
+    .form-group:last-child { margin-bottom: 0; }
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: 600;
+      font-size: 14px;
+      color: #1e293b;
+    }
+    .label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .label-row label {
+      margin-bottom: 0;
+    }
+    .topic-count-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #0f766e;
+      background-color: #ccfbf1;
+      border: 1px solid #99f6e4;
+      border-radius: 999px;
+    }
+    .hint {
+      font-size: 12.5px;
+      color: #64748b;
+      margin-top: 6px;
+      line-height: 1.5;
+    }
+    input[type="number"], textarea {
+      width: 100%;
+      padding: 10px 13px;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.55;
+      color: #0f172a;
+      background-color: #f8fafc;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    input[type="number"]:focus, textarea:focus {
+      outline: none;
+      background-color: #fff;
+      border-color: #0f766e;
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+    }
+    textarea {
+      resize: vertical;
+      min-height: 250px;
+    }
+    .radio-group {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .radio-group label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      padding: 11px 13px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-weight: 500;
+      font-size: 13.5px;
+      color: #334155;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+    .radio-group label:hover {
+      border-color: #94a3b8;
+    }
+    .radio-group label:has(input:checked) {
+      background: #f0fdfa;
+      border-color: #0f766e;
+      color: #0f766e;
+      font-weight: 600;
+    }
+    .radio-group input[type="radio"] {
+      accent-color: #0f766e;
+      margin: 0;
+    }
+    .sub-setting {
+      margin-top: 12px;
+      padding: 14px 16px;
+      background: #f8fafc;
+      border-left: 3px solid #0f766e;
+      border-radius: 0 10px 10px 0;
+      display: none;
+    }
+    .checkbox-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .checkbox-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      cursor: pointer;
+      margin: 0;
+      font-weight: 500;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .checkbox-card:hover {
+      border-color: #94a3b8;
+      background: #fff;
+    }
+    .checkbox-card input[type="checkbox"] {
+      accent-color: #0f766e;
+      width: 16px;
+      height: 16px;
+      margin: 2px 0 0;
+      flex-shrink: 0;
+    }
+    .checkbox-title {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    .checkbox-desc {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 400;
+      color: #64748b;
+      margin-top: 2px;
+    }
+    .file-upload-box {
+      padding: 16px;
+      background-color: #f8fafc;
+      border: 1.5px dashed #94a3b8;
+      border-radius: 10px;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .file-upload-box:hover {
+      border-color: #0f766e;
+      background-color: #f0fdfa;
+    }
+    input[type="file"] {
+      width: 100%;
+      font-family: inherit;
+      font-size: 13px;
+      color: #334155;
+    }
+    .button-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+    button {
+      padding: 10px 18px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      background-color: #0f766e;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.05s ease;
+    }
+    button:hover { background-color: #115e59; }
+    button:active { transform: translateY(1px); }
+    button.btn-secondary {
+      background-color: #f1f5f9;
+      color: #334155;
+      border-color: #cbd5e1;
+    }
+    button.btn-secondary:hover { background-color: #e2e8f0; }
+    button.btn-danger { background-color: #e11d48; }
+    button.btn-danger:hover { background-color: #be123c; }
+    .logs-table-wrap {
+      overflow: auto;
+      max-height: 420px;
+      border: 1px solid #e2e8f0;
+      background: #fff;
+      border-radius: 10px;
+    }
+    #runLogsTable {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    #runLogsTable th {
+      text-align: left;
+      padding: 11px 14px;
+      background-color: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+      color: #334155;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+    }
+    .about-meta {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .meta-tile {
+      padding: 12px 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+    }
+    .meta-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #64748b;
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .meta-value {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0;
+    }
+    .changelog-list {
+      padding-left: 20px;
+      margin: 0;
+      line-height: 1.75;
+      font-size: 14px;
+      color: #334155;
+    }
+    .footer-bar {
+      text-align: center;
+      padding: 16px 24px 28px;
+      font-size: 12.5px;
+      color: #64748b;
+    }
+    #status {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background-color: #0f766e;
+      color: #fff;
+      font-weight: 600;
+      font-size: 13.5px;
+      text-align: center;
+      padding: 12px 20px;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+      display: none;
+      z-index: 100;
+    }
+    #status.error { background-color: #e11d48; }
+    @media (max-width: 680px) {
+      .radio-group, .about-meta { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <aside class="sidebar">
-    <h2>Rewards Helper</h2>
-    <nav id="sidebar-nav">
-      <ul>
-        <li><a href="#" data-section="general" class="active">Cài đặt chung</a></li>
-        <li><a href="#" data-section="topics">Chủ đề tùy chỉnh</a></li>
-        <li><a href="#" data-section="logs">Nhật ký</a></li>
-        <li><a href="#" data-section="about">Giới thiệu</a></li>
-      </ul>
-    </nav>
-    <div id="signature" class="signature"></div>
-  </aside>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="44" cy="44" r="24" stroke="#F8FAFC" stroke-width="10"/>
+            <path d="M78 78L61 61" stroke="#F8FAFC" stroke-width="10" stroke-linecap="round"/>
+            <path d="M44 33L47.5 40.5L55.5 41.5L49.7 47.1L51.1 55L44 51.2L36.9 55L38.3 47.1L32.5 41.5L40.5 40.5L44 33Z" fill="#F59E0B"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h2>Rewards Helper</h2>
+          <span class="author-pill">by duyaivy</span>
+        </div>
+      </div>
+      <nav id="sidebar-nav">
+        <ul>
+          <li><a href="#" data-section="general" class="active">Cài đặt chung</a></li>
+          <li><a href="#" data-section="topics">Chủ đề tùy chỉnh</a></li>
+          <li><a href="#" data-section="logs">Nhật ký</a></li>
+          <li><a href="#" data-section="about">Giới thiệu</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
 
   <main class="content">
     <div id="general" class="content-section active">
-      <h1>Cài đặt chung</h1>
-      <div class="form-group">
-        <label for="tabsToOpen">Số lượt tìm kiếm mỗi lần chạy (một tab được điều hướng tuần tự):</label>
-        <input type="number" id="tabsToOpen" min="1" max="100" value="1">
-        <div style="font-size: 0.9em; color:#6b6f76; margin-top:6px">Trước đây là số tab đồng thời; bây giờ nó điều khiển số tìm kiếm tuần tự trên 1 tab.</div>
+      <div class="section-head">
+        <h1>Cài đặt chung</h1>
+        <p class="section-subtitle">Cấu hình tốc độ tìm kiếm, hành vi tab chạy ngầm và tự động đóng sau khi xong.</p>
       </div>
-      <div class="form-group">
-        <label>Cơ chế delay khi mở tab:</label>
-        <div class="radio-group">
-          <label><input type="radio" name="delayMode" value="immediate" checked> Mở ngay lập tức</label>
-          <label><input type="radio" name="delayMode" value="fixed"> Delay X giây</label>
-          <label><input type="radio" name="delayMode" value="random"> Delay ngẫu nhiên (5-20s)</label>
+      <div class="card">
+        <div class="form-group">
+          <label for="tabsToOpen">Số lượt tìm kiếm mỗi lần chạy thủ công (1 tab tuần tự):</label>
+          <input type="number" id="tabsToOpen" min="1" max="100" value="1">
+          <div class="hint">Áp dụng khi bấm "Chạy thủ công" trong popup. Nếu chọn "Chạy đủ Desktop", tiện ích sẽ tự lấy số lượt còn thiếu từ Microsoft Rewards.</div>
         </div>
-        <div id="fixedDelaySetting" class="sub-setting">
-          <label for="fixedDelaySeconds">Số giây delay (1-25 giây):</label>
-          <input type="number" id="fixedDelaySeconds" min="1" max="25" value="5">
+        <div class="form-group">
+          <label>Cơ chế delay giữa các lượt tìm kiếm:</label>
+          <div class="radio-group">
+            <label><input type="radio" name="delayMode" value="immediate" checked> Mở ngay lập tức</label>
+            <label><input type="radio" name="delayMode" value="fixed"> Delay cố định (X giây)</label>
+            <label><input type="radio" name="delayMode" value="random"> Ngẫu nhiên (5–20s)</label>
+          </div>
+          <div id="fixedDelaySetting" class="sub-setting">
+            <label for="fixedDelaySeconds">Số giây delay (1-25 giây):</label>
+            <input type="number" id="fixedDelaySeconds" min="1" max="25" value="5">
+          </div>
         </div>
+        <div class="form-group">
+          <label>Tùy chọn tab tìm kiếm:</label>
+          <div class="checkbox-group">
+            <label class="checkbox-card">
+              <input type="checkbox" id="runInBackground" checked>
+              <span>
+                <span class="checkbox-title">Mở tab chạy ngầm (không chuyển sang tab tìm kiếm)</span>
+                <span class="checkbox-desc">Giữ nguyên tab bạn đang làm việc, không làm gián đoạn thao tác.</span>
+              </span>
+            </label>
+            <label class="checkbox-card">
+              <input type="checkbox" id="autoCloseTab" checked>
+              <span>
+                <span class="checkbox-title">Tự động đóng tab sau khi hoàn thành</span>
+                <span class="checkbox-desc">Đợi lượt tìm kiếm cuối cùng tải xong rồi đóng tab tìm kiếm gọn gàng.</span>
+              </span>
+            </label>
+          </div>
+        </div>
+        <button id="save">Lưu Cài đặt chung</button>
       </div>
-      <button id="save">Lưu Cài đặt chung</button>
     </div>
 
     <div id="topics" class="content-section">
-      <h1>Chủ đề tùy chỉnh</h1>
-      <div class="form-group">
-          <label for="customTopicsArea">Danh sách chủ đề (mỗi chủ đề một dòng):</label>
-          <textarea id="customTopicsArea" rows="15" style="width: 100%; box-sizing: border-box;"></textarea>
-          <button id="saveCustomTopics" style="margin-top: 10px;">Lưu danh sách</button>
+      <div class="section-head">
+        <h1>Chủ đề tùy chỉnh</h1>
+        <p class="section-subtitle">Quản lý danh sách từ khóa riêng hoặc khôi phục 20 chủ đề mẫu tích hợp sẵn.</p>
       </div>
-      <div class="form-group">
-        <label for="customTopicsFile">Hoặc tải lên danh sách từ tệp (.txt):</label>
-        <input type="file" id="customTopicsFile" accept=".txt">
+      <div class="card">
+        <div class="form-group">
+          <div class="label-row">
+            <label for="customTopicsArea">Danh sách chủ đề (mỗi chủ đề một dòng):</label>
+            <span id="customTopicsCount" class="topic-count-badge">0 chủ đề</span>
+          </div>
+          <textarea id="customTopicsArea" rows="13"></textarea>
+          <div class="hint">Để trống và lưu nếu muốn dùng kho chủ đề mặc định tích hợp sẵn, hoặc bấm "Nạp 20 chủ đề mẫu" để khôi phục nhanh.</div>
+          <div class="button-row">
+            <button id="saveCustomTopics">Lưu danh sách</button>
+            <button id="loadMockTopics" type="button" class="btn-secondary">Nạp 20 chủ đề mẫu</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="customTopicsFile">Hoặc tải lên danh sách từ tệp (.txt, tối đa 1 MB):</label>
+          <div class="file-upload-box">
+            <input type="file" id="customTopicsFile" accept=".txt">
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- Scheduling removed: manual daily scheduling is no longer supported -->
-
-    <div id="about" class="content-section">
-      <h1>Giới thiệu & Nhật ký thay đổi</h1>
-      <div class="form-group">
-        <label>Phiên bản</label>
-        <p id="version-display">Đang tải...</p>
-      </div>
-      <div class="form-group">
-        <label>Nhật ký thay đổi (Changelog)</label>
-        <ul style="padding-left: 20px;">
-          <li><strong>v1.0 (Hiện tại):</strong> Thêm giao diện sidebar cho trang cài đặt, thêm mục giới thiệu, cập nhật chữ ký.</li>
-          <li><strong>v0.1:</strong> Phiên bản đầu tiên, hỗ trợ tìm kiếm tuần tự, tùy chỉnh chủ đề, delay và lên lịch.</li>
-        </ul>
-      </div>
-    </div>
+    <!-- Scheduling removed: manual execution only -->
 
     <div id="logs" class="content-section">
-      <h1>Nhật ký hoạt động (7 ngày)</h1>
-      <div class="form-group">
-        <label>Danh sách phiên đã chạy (thời gian, số lượt, chủ đề):</label>
-        <div style="overflow:auto; max-height: 400px; border: 1px solid #dddfe2; background: #fff; padding: 8px; border-radius: 6px;">
-          <table id="runLogsTable" style="width:100%; border-collapse: collapse;">
-            <thead>
-              <tr>
-                <th style="text-align:left; padding:6px; border-bottom:1px solid #eee;">Thời gian</th>
-                <th style="text-align:left; padding:6px; border-bottom:1px solid #eee;">Số lượt</th>
-                <th style="text-align:left; padding:6px; border-bottom:1px solid #eee;">Chủ đề</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+      <div class="section-head">
+        <h1>Nhật ký hoạt động (7 ngày)</h1>
+        <p class="section-subtitle">Theo dõi các phiên tìm kiếm gần nhất và đặt lại bộ nhớ chủ đề khi cần.</p>
+      </div>
+      <div class="card">
+        <div class="form-group">
+          <label>Danh sách phiên đã chạy (thời gian, số lượt, chủ đề):</label>
+          <div class="logs-table-wrap">
+            <table id="runLogsTable">
+              <thead>
+                <tr>
+                  <th>Thời gian</th>
+                  <th>Số lượt</th>
+                  <th>Chủ đề</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="button-row">
+            <button id="clearLogs" class="btn-danger">Xóa nhật ký</button>
+            <button id="resetSeen" class="btn-secondary">Đặt lại chủ đề đã dùng</button>
+          </div>
         </div>
-        <div style="margin-top:10px;">
-          <button id="clearLogs" style="background-color:#dc3545; margin-right:8px;">Xóa nhật ký</button>
-          <button id="resetSeen">Đặt lại chủ đề đã dùng</button>
+      </div>
+    </div>
+
+    <div id="about" class="content-section">
+      <div class="section-head">
+        <h1>Giới thiệu & Nhật ký thay đổi</h1>
+        <p class="section-subtitle">Thông tin phiên bản, tác giả và các cập nhật kiến trúc Manifest V3.</p>
+      </div>
+      <div class="card">
+        <div class="about-meta">
+          <div class="meta-tile">
+            <div class="meta-label">Phiên bản</div>
+            <p id="version-display" class="meta-value">Đang tải...</p>
+          </div>
+          <div class="meta-tile">
+            <div class="meta-label">Tác giả</div>
+            <p class="meta-value">duyaivy</p>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Nhật ký thay đổi (Changelog)</label>
+          <ul class="changelog-list">
+            <li><strong>v1.0 (Hiện tại — by duyaivy):</strong> Thiết kế lại giao diện Dark Slate &amp; Emerald Teal, tự kiểm tra tiến độ tìm kiếm Desktop trên Microsoft Rewards để chạy đủ số lượt còn thiếu, nạp sẵn 20 chủ đề mẫu, mở tab chạy ngầm &amp; tự động đóng tab, tối ưu bảo mật MV3.</li>
+            <li><strong>v0.1:</strong> Phiên bản nền tảng hỗ trợ tìm kiếm tuần tự, tùy chỉnh chủ đề và delay.</li>
+          </ul>
         </div>
       </div>
     </div>
 
     <div id="status"></div>
   </main>
+
+  <footer class="footer-bar">
+    <div id="signature" class="signature"></div>
+  </footer>
 
   <script src="options.js"></script>
 </body>

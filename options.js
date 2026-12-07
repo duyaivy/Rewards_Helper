@@ -6,6 +6,29 @@ const MAX_FIXED_DELAY = 25;
 const MAX_UPLOAD_FILE_BYTES = 1024 * 1024;
 const MAX_CUSTOM_TOPICS = 5000;
 
+const DEFAULT_CUSTOM_TOPICS = [
+  'Thời tiết Hà Nội hôm nay',
+  'Giá vàng SJC mới nhất',
+  'Lịch thi đấu bóng đá Ngoại Hạng Anh',
+  'Cách nấu phở bò chuẩn vị Hà Nội',
+  'Tin tức công nghệ AI mới nhất',
+  'Top địa điểm du lịch Đà Lạt đẹp',
+  'Tỷ giá USD ngân hàng hôm nay',
+  'Hướng dẫn pha cà phê phin ngon',
+  'Lịch sử các triều đại Việt Nam',
+  'Mẹo tối ưu pin laptop Windows',
+  'Phim chiếu rạp hay nhất tháng này',
+  'Cách trồng cây trầu bà thủy sinh',
+  'Công thức làm bánh mì tại nhà',
+  'Kinh nghiệm du lịch Phú Quốc tự túc',
+  'Lợi ích của việc chạy bộ mỗi sáng',
+  'Các phím tắt hữu ích trên Chrome',
+  'Sách hay nên đọc về tài chính cá nhân',
+  'Cách chọn bàn phím cơ cho người mới',
+  'Những kỳ quan thiên nhiên thế giới',
+  'Món ăn ngon đặc sản miền Trung',
+];
+
 function parseStrictPositiveInt(rawValue) {
   const trimmed = String(rawValue ?? '').trim();
   if (!/^\d+$/.test(trimmed)) return NaN;
@@ -26,8 +49,12 @@ const UI = {
       delayModeRadios: document.querySelectorAll('input[name="delayMode"]'),
       fixedDelaySettingDiv: document.getElementById('fixedDelaySetting'),
       fixedDelaySecondsInput: document.getElementById('fixedDelaySeconds'),
+      runInBackgroundCheckbox: document.getElementById('runInBackground'),
+      autoCloseTabCheckbox: document.getElementById('autoCloseTab'),
       customTopicsArea: document.getElementById('customTopicsArea'),
+      customTopicsCount: document.getElementById('customTopicsCount'),
       saveCustomTopicsBtn: document.getElementById('saveCustomTopics'),
+      loadMockTopicsBtn: document.getElementById('loadMockTopics'),
       sidebarNav: document.getElementById('sidebar-nav'),
       contentSections: document.querySelectorAll('.content-section'),
       navLinks: document.querySelectorAll('#sidebar-nav a'),
@@ -56,7 +83,7 @@ const UI = {
     const manifest = chrome.runtime.getManifest();
     const version = manifest.version;
     const year = new Date().getFullYear();
-    const signatureText = `HJZJZJ ©${year} - by minibom4 - Version ${version}`;
+    const signatureText = `Rewards Helper ©${year} · by duyaivy · v${version}`;
 
     if (this.elements.signatureDiv) this.elements.signatureDiv.textContent = signatureText;
     if (this.elements.versionDisplay) this.elements.versionDisplay.textContent = version;
@@ -66,8 +93,10 @@ const UI = {
     if (settings.customTopics && Array.isArray(settings.customTopics) && settings.customTopics.length) {
       this.elements.customTopicsArea.value = settings.customTopics.join('\n');
     } else {
+      this.elements.customTopicsArea.value = '';
       this.elements.customTopicsArea.placeholder = 'Nhập mỗi chủ đề trên một dòng...\nVí dụ:\nLịch sử Việt Nam\nCông thức nấu ăn';
     }
+    this.updateTopicsCount();
 
     if (Number.isInteger(settings.tabsToOpen) && settings.tabsToOpen >= MIN_TABS && settings.tabsToOpen <= MAX_TABS) {
       this.elements.tabsToOpenInput.value = settings.tabsToOpen;
@@ -88,6 +117,15 @@ const UI = {
     });
 
     this.elements.fixedDelaySettingDiv.style.display = selectedMode === 'fixed' ? 'block' : 'none';
+
+    if (this.elements.runInBackgroundCheckbox) {
+      this.elements.runInBackgroundCheckbox.checked =
+        typeof settings.runInBackground === 'boolean' ? settings.runInBackground : true;
+    }
+    if (this.elements.autoCloseTabCheckbox) {
+      this.elements.autoCloseTabCheckbox.checked =
+        typeof settings.autoCloseTab === 'boolean' ? settings.autoCloseTab : true;
+    }
 
     if (this.elements.runLogsTable) {
       this.renderLogs(Array.isArray(settings.runLogs) ? settings.runLogs : []);
@@ -149,7 +187,13 @@ const UI = {
     });
     const delayMode = ALLOWED_DELAY_MODES.includes(checkedValue) ? checkedValue : 'immediate';
     const fixedDelaySeconds = parseStrictPositiveInt(this.elements.fixedDelaySecondsInput.value);
-    return { tabsToOpen, delayMode, fixedDelaySeconds };
+    const runInBackground = this.elements.runInBackgroundCheckbox
+      ? Boolean(this.elements.runInBackgroundCheckbox.checked)
+      : true;
+    const autoCloseTab = this.elements.autoCloseTabCheckbox
+      ? Boolean(this.elements.autoCloseTabCheckbox.checked)
+      : true;
+    return { tabsToOpen, delayMode, fixedDelaySeconds, runInBackground, autoCloseTab };
   },
 
   getCustomTopics() {
@@ -158,6 +202,13 @@ const UI = {
 
   setCustomTopics(text) {
     this.elements.customTopicsArea.value = text;
+    this.updateTopicsCount();
+  },
+
+  updateTopicsCount() {
+    if (!this.elements.customTopicsCount) return;
+    const count = this.getCustomTopics().length;
+    this.elements.customTopicsCount.textContent = `${count} chủ đề`;
   },
 
   switchSection(targetLink) {
@@ -218,7 +269,24 @@ const App = {
     this.bindEvents();
     UI.displayVersionAndSignature();
     try {
-      const settings = await Storage.load(['customTopics', 'tabsToOpen', 'delayMode', 'fixedDelaySeconds', 'runLogs']);
+      const settings = await Storage.load([
+        'customTopics',
+        'customTopicsSeeded',
+        'tabsToOpen',
+        'delayMode',
+        'fixedDelaySeconds',
+        'runInBackground',
+        'autoCloseTab',
+        'runLogs',
+      ]);
+      if (!settings.customTopicsSeeded && (!Array.isArray(settings.customTopics) || settings.customTopics.length === 0)) {
+        settings.customTopics = DEFAULT_CUSTOM_TOPICS.slice();
+        try {
+          await Storage.save({ customTopics: settings.customTopics, customTopicsSeeded: true });
+        } catch (seedError) {
+          console.error('Failed to persist default mock topics:', seedError);
+        }
+      }
       UI.populateSettings(settings);
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -231,6 +299,10 @@ const App = {
     UI.elements.saveButton.addEventListener('click', this.handleSaveGeneral.bind(this));
     UI.elements.fileInput.addEventListener('change', this.handleFileSelect.bind(this));
     UI.elements.saveCustomTopicsBtn.addEventListener('click', this.handleSaveCustomTopics.bind(this));
+    if (UI.elements.loadMockTopicsBtn) {
+      UI.elements.loadMockTopicsBtn.addEventListener('click', this.handleLoadMockTopics.bind(this));
+    }
+    UI.elements.customTopicsArea.addEventListener('input', () => UI.updateTopicsCount());
     UI.elements.sidebarNav.addEventListener('click', this.handleSidebarNav.bind(this));
     UI.elements.delayModeRadios.forEach((radio) => {
       radio.addEventListener('change', (e) => {
@@ -250,7 +322,13 @@ const App = {
   },
 
   async handleSaveGeneral() {
-    const { tabsToOpen, delayMode, fixedDelaySeconds } = UI.getGeneralSettings();
+    const {
+      tabsToOpen,
+      delayMode,
+      fixedDelaySeconds,
+      runInBackground,
+      autoCloseTab,
+    } = UI.getGeneralSettings();
     if (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS) {
       return UI.showStatus('Số lượt tìm kiếm không hợp lệ (phải từ 1 đến 100).', 4000, true);
     }
@@ -261,7 +339,7 @@ const App = {
       return UI.showStatus('Số giây delay không hợp lệ (phải từ 1 đến 25 giây).', 4000, true);
     }
 
-    const payload = { tabsToOpen, delayMode };
+    const payload = { tabsToOpen, delayMode, runInBackground, autoCloseTab };
     if (
       Number.isInteger(fixedDelaySeconds) &&
       fixedDelaySeconds >= MIN_FIXED_DELAY &&
@@ -306,7 +384,7 @@ const App = {
           UI.showStatus(`Số lượng chủ đề vượt quá giới hạn (tối đa ${MAX_CUSTOM_TOPICS} chủ đề).`, 4000, true);
           return;
         }
-        await Storage.save({ customTopics: topics });
+        await Storage.save({ customTopics: topics, customTopicsSeeded: true });
         UI.setCustomTopics(topics.join('\n'));
         UI.showStatus(`Đã tải lên ${topics.length} chủ đề từ tệp.`, 4000);
       } catch (error) {
@@ -329,11 +407,24 @@ const App = {
       return UI.showStatus(`Số lượng chủ đề vượt quá giới hạn (tối đa ${MAX_CUSTOM_TOPICS} chủ đề).`, 4000, true);
     }
     try {
-      await Storage.save({ customTopics: topics });
+      await Storage.save({ customTopics: topics, customTopicsSeeded: true });
+      UI.updateTopicsCount();
       UI.showStatus('Danh sách chủ đề tùy chỉnh đã được lưu.');
     } catch (error) {
       console.error('Failed to save custom topics:', error);
       UI.showStatus('Không thể lưu danh sách chủ đề tùy chỉnh.', 4000, true);
+    }
+  },
+
+  async handleLoadMockTopics() {
+    const mockTopics = DEFAULT_CUSTOM_TOPICS.slice();
+    UI.setCustomTopics(mockTopics.join('\n'));
+    try {
+      await Storage.save({ customTopics: mockTopics, customTopicsSeeded: true });
+      UI.showStatus(`Đã nạp và lưu ${mockTopics.length} chủ đề mẫu.`);
+    } catch (error) {
+      console.error('Failed to save mock custom topics:', error);
+      UI.showStatus('Không thể lưu 20 chủ đề mẫu.', 4000, true);
     }
   },
 
