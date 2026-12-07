@@ -1,72 +1,86 @@
 # Rewards Helper
 
-Một tiện ích mở rộng cho trình duyệt Chrome / Edge giúp tự động hóa việc tìm kiếm trên Bing để tích lũy điểm Microsoft Rewards một cách hiệu quả. Tiện ích được xây dựng với Manifest V3, tuân thủ nguyên tắc tối thiểu quyền (`storage`) và không gửi bất kỳ dữ liệu nào ra ngoài ngoài các lượt tìm kiếm trên Bing.
+A lightweight Chrome / Edge browser extension (Manifest V3) that automates Bing searches to help earn Microsoft Rewards points efficiently. Built with pure Vanilla JS/HTML/CSS and zero external dependencies, it runs strictly on manual trigger (**Start** or **Chạy đủ Desktop**), uses a low-memory single-tab sequential architecture, and follows the principle of least privilege (`"permissions": ["storage"]`, `"host_permissions": ["https://rewards.bing.com/*"]`).
 
-## ✨ Tính năng nổi bật
+## ✨ Key Features
 
-- **Tự động tìm kiếm tuần tự:** Thực hiện chuỗi tìm kiếm trên một tab duy nhất để mô phỏng hành vi người dùng tự nhiên.
-- **Tùy chỉnh linh hoạt:**
-  - Điều chỉnh **số lượt tìm kiếm** cho mỗi lần chạy (`1`–`100`).
-  - Thiết lập **thời gian chờ** giữa các lượt tìm kiếm: mở ngay lập tức (chờ trang tải xong), delay cố định (`1`–`25` giây), hoặc delay ngẫu nhiên (`5`–`20` giây).
-- **Chủ đề tìm kiếm đa dạng & xoay vòng thông minh:**
-  - Sử dụng danh sách chủ đề tìm kiếm phong phú được tích hợp sẵn trong `topics.json`.
-  - Tự tạo danh sách chủ đề của riêng bạn trực tiếp trên giao diện hoặc tải lên từ tệp `.txt` (tối đa 1 MB, 5.000 chủ đề).
-  - Tự động ghi nhớ các chủ đề đã dùng (`seenTopics`) và xoay vòng khi hết chủ đề mới.
-- **Nhật ký hoạt động (7 ngày):** Theo dõi thời gian, số lượt và các chủ đề đã tìm kiếm trong 7 ngày gần nhất, hỗ trợ xóa nhật ký hoặc đặt lại danh sách chủ đề đã dùng.
-- **An toàn và riêng tư:** Chỉ yêu cầu quyền `storage` (không dùng quyền `tabs` hay `alarms`), chỉ mở tìm kiếm trên `https://www.bing.com/search`, không thu thập dữ liệu hay telemetry.
+- **Microsoft Rewards Desktop Progress & Auto-Complete:**
+  - Checks your logged-in Microsoft Rewards Desktop search progress (`rewards.bing.com/api/getuserinfo?type=1`) right inside the popup.
+  - Displays current vs. maximum daily Desktop points and estimated remaining searches, with a one-click **Chạy đủ Desktop** button to automatically run only the exact remaining searches needed for the day.
+  - Also supports manual runs (**Chạy thủ công**) using your configured search count.
+- **Manual Execution Only:** No automatic daily scheduling or auto-start on browser launch — searches only start when you click a run button in the popup.
+- **Low-Memory Single-Tab Design:** Creates **only 1 tab** per session and navigates that same tab sequentially through all selected topics, promptly cleaning up event listeners and timers when finished.
+- **Background Tab & Auto-Close Options:**
+  - **Open search tab in background** (`runInBackground`, enabled by default): Opens the search tab with `active: false` so it never steals focus while you work.
+  - **Auto-close tab after completion** (`autoCloseTab`, enabled by default): Waits for the final search page to finish loading and then automatically closes the search tab.
+- **Pre-Seeded & Custom Topics:**
+  - Pre-populates **20 ready-to-use Vietnamese sample topics** (`DEFAULT_CUSTOM_TOPICS`) on first install, with a one-click **Nạp 20 chủ đề mẫu** restore button and live topic counter badge.
+  - Includes a rich built-in topic pool in `topics.json` (used when custom topics are cleared) or accepts `.txt` uploads (up to 1 MB / 5,000 topics).
+  - Tracks previously used topics (`seenTopics`) and automatically rotates the pool once all unseen topics are exhausted.
+- **Flexible Delay & 7-Day Activity Logs:**
+  - Choose immediate (waits for page load completion), fixed delay (`1`–`25` seconds), or random delay (`5`–`20` seconds).
+  - Review recent session timestamps, search counts, and executed topics over the last 7 days, with controls to clear logs or reset seen topics.
+- **Privacy & Least Privilege:** Requests only `"permissions": ["storage"]` and `"host_permissions": ["https://rewards.bing.com/*"]` (no `"tabs"` or `"alarms"`), navigates search tabs only to `https://www.bing.com/search`, and collects zero telemetry or analytics.
 
-## 🚀 Cài đặt
+## 🚀 Installation
 
-Vì tiện ích này chưa được xuất bản trên Chrome Web Store / Edge Add-ons, bạn có thể cài đặt thủ công theo các bước sau:
+Since this extension is not published on the Chrome Web Store or Edge Add-ons, install it manually as an unpacked extension:
 
-1. **Tải mã nguồn:**
-   - Tải về dự án dưới dạng tệp `.zip` bằng cách nhấn `Code` > `Download ZIP` và giải nén vào một thư mục bất kỳ.
+1. **Download the source code:**
+   - Click `Code` > `Download ZIP` and extract the archive to a local folder.
 
-2. **Cài đặt vào Chrome hoặc Edge:**
-   - **Trên Chrome:** Truy cập `chrome://extensions`.
-   - **Trên Edge:** Truy cập `edge://extensions`.
-   - Bật **Chế độ dành cho nhà phát triển** (Developer mode).
-   - Nhấn nút **Tải tiện ích đã giải nén** (Load unpacked) và chọn thư mục mã nguồn vừa giải nén.
+2. **Load into Chrome or Edge:**
+   - **Chrome:** Open `chrome://extensions`.
+   - **Edge:** Open `edge://extensions`.
+   - Enable **Developer mode**.
+   - Click **Load unpacked** and select the extracted project folder.
 
-3. **Hoàn tất:**
-   - Biểu tượng của tiện ích "Rewards Helper" sẽ xuất hiện trên thanh công cụ trình duyệt. Bạn có thể ghim tiện ích để truy cập nhanh hơn.
+3. **Done:**
+   - The **Rewards Helper** icon will appear in your browser toolbar (pin it for quick access).
 
-## 📖 Hướng dẫn sử dụng
+## 📖 Usage Guide
 
-1. **Mở Popup:** Nhấn vào biểu tượng tiện ích trên thanh công cụ để mở popup điều khiển.
-   - **Start:** Bắt đầu phiên tìm kiếm thủ công.
-   - **Stop:** Dừng ngay lập tức phiên tìm kiếm đang chạy.
-   - **Cài đặt:** Mở trang cài đặt chi tiết.
+*(Note: The extension UI is in Vietnamese.)*
 
-2. **Trang Cài đặt:**
-   - **Cài đặt chung:** Điều chỉnh số lượt tìm kiếm (`1`–`100`) và cơ chế delay (`Mở ngay lập tức`, `Delay X giây` từ `1`–`25`s, hoặc `Delay ngẫu nhiên 5-20s`).
-   - **Chủ đề tùy chỉnh:** Nhập hoặc tải lên danh sách từ khóa tìm kiếm của riêng bạn từ tệp `.txt`.
-   - **Nhật ký:** Xem lịch sử các phiên chạy trong 7 ngày gần đây, xóa nhật ký hoặc đặt lại chủ đề đã dùng.
-   - **Giới thiệu:** Xem thông tin phiên bản và nhật ký thay đổi.
+1. **Open the Popup:** Click the extension icon in the toolbar.
+   - **Microsoft Rewards (Desktop) card:** Shows your current Desktop search points and remaining searches (click `↻` to refresh, or **Mở Microsoft Rewards để đăng nhập** if not signed in).
+   - **Chạy đủ Desktop:** Checks your Desktop search quota and automatically runs the exact remaining searches needed.
+   - **Chạy thủ công (N lượt):** Starts a manual session using your configured `tabsToOpen` setting.
+   - **Stop:** Immediately aborts an in-progress session.
+   - **Cài đặt (Settings):** Opens the full Options page.
 
-## 🛠️ Dành cho nhà phát triển (Development)
+2. **Options Page (`Cài đặt`):**
+   - **General Settings (`Cài đặt chung`):**
+     - Configure the manual search count (`1`–`100`) and delay mode (`immediate`, `fixed` `1`–`25`s, or `random` `5`–`20`s).
+     - Toggle **Mở tab chạy ngầm** (`runInBackground`) and **Tự động đóng tab sau khi hoàn thành** (`autoCloseTab`).
+   - **Custom Topics (`Chủ đề tùy chỉnh`):** Edit the 20 pre-seeded topics, click **Nạp 20 chủ đề mẫu** to restore defaults, save an empty list to use built-in `topics.json`, or upload a `.txt` file.
+   - **Activity Logs (`Nhật ký`):** Inspect the last 7 days of run history, clear logs, or reset used topics.
+   - **About (`Giới thiệu`):** View the extension version and changelog.
 
-Dự án sử dụng Vanilla JS/HTML/CSS thuần, không có phụ thuộc ngoài:
+## 🛠️ Development
 
-- **`manifest.json`**: Cấu hình Manifest V3 với biểu tượng PNG (`icons/icon16.png`, `icons/icon48.png`, `icons/icon128.png`) và chỉ xin quyền `storage`.
-- **`background.js`**: Service worker xử lý điều phối lõi:
-  - Tải và cache `topics.json` qua `ensureTopicsLoaded()`.
-  - Chọn chủ đề không trùng lặp với `selectSearchTopics()` (Fisher-Yates shuffle, tra cứu `seenTopics` an toàn khỏi prototype pollution).
-  - Thực thi điều hướng tuần tự trong `runSearchSession()` với `abortableSleep()`, chờ tải trang xong trong chế độ `immediate`, và xử lý đóng tab giữa chừng qua `chrome.tabs.onRemoved`.
-  - Đồng bộ trạng thái phiên chạy qua `chrome.storage.session` (`sessionState`) để tự động dọn dẹp nếu Service Worker bị tắt đột ngột.
-  - Xác thực nguồn gốc thông điệp runtime (`sender.id === chrome.runtime.id`).
-- **`options.js` / `options.html`**: Trang cài đặt với 3 module (`UI`, `Storage`, `App`), render bảng nhật ký an toàn bằng DOM API (`textContent`, không dùng `innerHTML`), kiểm tra lỗi `chrome.runtime.lastError` và giới hạn tệp tải lên.
-- **`popup.js` / `popup.html`**: Giao diện điều khiển nhanh, đồng bộ trạng thái qua tin nhắn và polling, dọn dẹp timer trên sự kiện `pagehide`.
+Pure Vanilla JS/HTML/CSS with zero external dependencies:
+
+- **`manifest.json`**: Manifest V3 configuration using PNG icons (`icons/icon16.png`, `icons/icon48.png`, `icons/icon128.png`), `"permissions": ["storage"]`, and `"host_permissions": ["https://rewards.bing.com/*"]`.
+- **`background.js`**: Service worker orchestrator:
+  - Seeds 20 default sample custom topics (`ensureDefaultCustomTopicsSeeded()`), memoizes `topics.json` (`ensureTopicsLoaded()`), and sanitizes settings (`getSettings()`).
+  - Fetches and parses Desktop Rewards quota (`fetchRewardsDesktopStatus()`, `parseRewardsDesktopStatus()`).
+  - Unbiased Fisher-Yates topic selection (`selectSearchTopics()`) with prototype-safe `seenTopics` lookup.
+  - Single-tab sequential execution (`runSearchSession()`) using `waitForTabComplete()`, `abortableSleep()`, `runInBackground` / `autoCloseTab` support, and per-session `chrome.tabs.onRemoved` cleanup in `finally`.
+  - Session state persistence and stale-badge reconciliation via `chrome.storage.session` (`sessionState`).
+  - Runtime message sender validation (`sender.id === chrome.runtime.id`).
+- **`options.js` / `options.html`**: Fluent-styled Options page structured into `UI`, `Storage`, and `App` modules, using DOM element creation + `textContent` (no `innerHTML`), `chrome.runtime.lastError` rejection handling, strict integer validation, and upload limits.
+- **`popup.js` / `popup.html`**: Popup controller showing Desktop Rewards progress and session controls, syncing status via runtime messages and polling, with `pagehide` timer cleanup.
 
 ### Debugging
 
-- Để gỡ lỗi **background script**, truy cập `chrome://extensions` (hoặc `edge://extensions`), tìm "Rewards Helper" và nhấp vào liên kết **service worker**.
-- Để gỡ lỗi **popup** hoặc **trang cài đặt**, chuột phải vào giao diện tương ứng và chọn **Kiểm tra** (Inspect).
+- **Service worker:** Open `chrome://extensions` (or `edge://extensions`), locate **Rewards Helper**, and click the **service worker** inspect link.
+- **Popup / Options page:** Right-click the popup or options page and select **Inspect**.
 
-## 🤝 Đóng góp
+## 🤝 Contributing
 
-Mọi đóng góp để cải thiện dự án đều được hoan nghênh. Vui lòng tạo một "Issue" để thảo luận về các thay đổi lớn hoặc tạo một "Pull Request" nếu bạn có các bản sửa lỗi hoặc cải tiến.
+Contributions are welcome. Feel free to open an Issue to discuss major changes or submit a Pull Request for bug fixes and improvements.
 
 ---
 
-<p align="center">HJZJZJ ©2024 - by minibom4 - Version 1.0</p>
+<p align="center">Rewards Helper ©2026 · by duyaivy · Version 1.0</p>
