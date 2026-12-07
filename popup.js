@@ -322,14 +322,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (rewardsRemainBadge) {
-      rewardsRemainBadge.style.display = 'inline-block';
-      rewardsRemainBadge.textContent = res.isCompleted ? 'Hoàn thành ✓' : `Còn ~${res.remainingSearches} lượt`;
+      if (res.pointProgressMax > 0) {
+        rewardsRemainBadge.style.display = 'inline-block';
+        rewardsRemainBadge.textContent = res.isCompleted ? 'Hoàn thành ✓' : `Còn ${res.remainingSearches} lượt`;
+      } else {
+        rewardsRemainBadge.style.display = 'none';
+      }
     }
 
-    if (res.isCompleted) {
+    if (res.pointProgressMax <= 0) {
+      rewardsInfo.textContent = 'Đã kiểm tra Daily Set (chưa đọc được số lượt Desktop).';
+    } else if (res.isCompleted) {
       rewardsInfo.textContent = 'Bạn đã hoàn thành chỉ tiêu tìm kiếm Desktop hôm nay!';
     } else {
-      rewardsInfo.textContent = `Còn thiếu ${res.remainingPoints} điểm (~${res.remainingSearches} lượt tìm kiếm).`;
+      rewardsInfo.textContent = `Còn thiếu ${res.remainingSearches} lượt tìm kiếm Desktop.`;
     }
   }
 

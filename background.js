@@ -627,18 +627,10 @@ function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
     ? Math.max(0, Math.floor(pointProgressMax))
     : 0;
 
-  let pointsPerSearch = isValidInt(extra.pointsPerSearch, 1, 10) ? extra.pointsPerSearch : null;
-  if (!pointsPerSearch) {
-    if (safeMax === 150 || (safeMax > 0 && safeMax % 5 === 0 && safeMax % 3 !== 0)) {
-      pointsPerSearch = 5;
-    } else {
-      pointsPerSearch = 3;
-    }
-  }
-
+  const pointsPerSearch = 1;
   const remainingPoints = Math.max(0, safeMax - safeProgress);
   const remainingSearches = remainingPoints > 0
-    ? Math.min(MAX_TABS, Math.ceil(remainingPoints / pointsPerSearch))
+    ? Math.min(MAX_TABS, remainingPoints)
     : 0;
   const isCompleted = safeMax > 0 && remainingPoints === 0;
 
