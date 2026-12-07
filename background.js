@@ -1,4 +1,5 @@
 const ALLOWED_DELAY_MODES = new Set(['immediate', 'fixed', 'random']);
+const ALLOWED_RUN_MODES = new Set(['auto_desktop', 'manual']);
 const MIN_TABS = 1;
 const MAX_TABS = 100;
 const MIN_FIXED_DELAY = 1;
@@ -7,8 +8,11 @@ const RANDOM_DELAY_MIN_MS = 5000;
 const RANDOM_DELAY_MAX_MS = 20000;
 const IMMEDIATE_LOAD_TIMEOUT_MS = 15000;
 const FINAL_LOAD_TIMEOUT_MS = 8000;
+const REWARDS_EARN_URL = 'https://rewards.bing.com/earn';
 const REWARDS_USERINFO_URL = 'https://rewards.bing.com/api/getuserinfo?type=1';
 const REWARDS_FETCH_TIMEOUT_MS = 10000;
+const LAST_REWARDS_KEY = 'lastRewardsStatus';
+const MAX_AUTO_TOPUP_ROUNDS = 3;
 const SESSION_STATE_KEY = 'sessionState';
 const TRENDING_CACHE_KEY = 'trendingTopicsCache';
 const TRENDING_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
@@ -421,6 +425,50 @@ async function ensureDefaultCustomTopicsSeeded() {
 }
 
 /**
+ * Normalizes Desktop search progress values and computes remaining search count.
+ * @param {number} pointProgress - Current Desktop search points earned today.
+ * @param {number} pointProgressMax - Daily Desktop search point cap.
+ * @param {object} [extra] - Optional metadata (`pointsPerSearch`, `todayPoints`, `availablePoints`).
+ * @returns {object} Normalized status payload.
+ */
+function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
+  const safeProgress = typeof pointProgress === 'number' && Number.isFinite(pointProgress)
+    ? Math.max(0, Math.floor(pointProgress))
+    : 0;
+  const safeMax = typeof pointProgressMax === 'number' && Number.isFinite(pointProgressMax)
+    ? Math.max(0, Math.floor(pointProgressMax))
+    : 0;
+
+  let pointsPerSearch = isValidInt(extra.pointsPerSearch, 1, 10) ? extra.pointsPerSearch : null;
+  if (!pointsPerSearch) {
+    if (safeMax === 150 || (safeMax > 0 && safeMax % 5 === 0 && safeMax % 3 !== 0)) {
+      pointsPerSearch = 5;
+    } else {
+      pointsPerSearch = 3;
+    }
+  }
+
+  const remainingPoints = Math.max(0, safeMax - safeProgress);
+  const remainingSearches = remainingPoints > 0
+    ? Math.min(MAX_TABS, Math.ceil(remainingPoints / pointsPerSearch))
+    : 0;
+  const isCompleted = safeMax > 0 && remainingPoints === 0;
+
+  return {
+    ok: true,
+    isCompleted,
+    pointProgress: safeProgress,
+    pointProgressMax: safeMax,
+    remainingPoints,
+    remainingSearches,
+    pointsPerSearch,
+    todayPoints: typeof extra.todayPoints === 'number' && Number.isFinite(extra.todayPoints) ? extra.todayPoints : null,
+    availablePoints: typeof extra.availablePoints === 'number' && Number.isFinite(extra.availablePoints) ? extra.availablePoints : null,
+    checkedAt: Date.now(),
+  };
+}
+
+/**
  * Parses Microsoft Rewards getuserinfo payload and calculates Desktop search progress.
  * @param {unknown} data - Parsed JSON response from rewards.bing.com.
  * @returns {object} Normalized status object.
@@ -462,90 +510,231 @@ function parseRewardsDesktopStatus(data) {
     }
   }
 
-  let pointsPerSearch = detectedPointsPerSearch;
-  if (!pointsPerSearch) {
-    if (pointProgressMax === 150 || (pointProgressMax > 0 && pointProgressMax % 5 === 0 && pointProgressMax % 3 !== 0)) {
-      pointsPerSearch = 5;
-    } else {
-      pointsPerSearch = 3;
+  return buildRewardsStatus(pointProgress, pointProgressMax, {
+    pointsPerSearch: detectedPointsPerSearch,
+    availablePoints: userStatus.availablePoints,
+  });
+}
+
+/**
+ * Self-contained DOM extractor injected into `https://rewards.bing.com/earn`.
+ * Opens "Points breakdown" if needed and reads `Desktop Bing search` progress (e.g. `57/90`).
+ * @returns {Promise<object>}
+ */
+async function extractRewardsFromEarnPage() {
+  const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (!location.hostname.endsWith('rewards.bing.com')) {
+    return { ok: false, reason: 'not_logged_in', error: 'Chưa đăng nhập Microsoft Rewards.' };
+  }
+
+  const deadlineHydrate = Date.now() + 7000;
+  while (Date.now() < deadlineHydrate) {
+    const txt = document.body ? document.body.innerText.trim() : '';
+    if (txt.length > 40) break;
+    await sleepLocal(250);
+  }
+
+  const findDesktopNumbers = () => {
+    const labelRegex = /^(?:desktop\s+bing\s+search|pc\s+search|tìm\s+kiếm\s+(?:bing\s+)?trên\s+(?:máy\s+tính|pc))$/i;
+    const ratioRegex = /(\d+)\s*\/\s*(\d+)/;
+    const allEls = Array.from(document.querySelectorAll('div, span, p, td, th, li'));
+
+    let foundProgress = null;
+    let foundMax = null;
+
+    for (const el of allEls) {
+      if (el.children.length > 2) continue;
+      const t = (el.textContent || '').trim();
+      if (!t || !labelRegex.test(t)) continue;
+
+      const candidates = [
+        el.nextElementSibling ? el.nextElementSibling.textContent : '',
+        el.parentElement ? el.parentElement.textContent : '',
+        el.parentElement && el.parentElement.parentElement ? el.parentElement.parentElement.textContent : '',
+      ];
+      for (const cand of candidates) {
+        const m = String(cand || '').match(ratioRegex);
+        if (m) {
+          foundProgress = Number(m[1]);
+          foundMax = Number(m[2]);
+          break;
+        }
+      }
+      if (foundMax !== null) break;
+    }
+
+    const bodyText = document.body ? document.body.innerText : '';
+    if (foundMax === null) {
+      const bodyMatch = bodyText.match(
+        /(?:Desktop\s+Bing\s+search|PC\s+search|Tìm\s+kiếm\s+(?:Bing\s+)?trên\s+(?:máy\s+tính|PC))[\s\S]{0,60}?(\d+)\s*\/\s*(\d+)/i
+      );
+      if (bodyMatch) {
+        foundProgress = Number(bodyMatch[1]);
+        foundMax = Number(bodyMatch[2]);
+      }
+    }
+
+    let todayPoints = null;
+    const todayMatch = bodyText.match(/(?:Today['’]s\s+points|Điểm\s+hôm\s+nay)[\s\S]{0,40}?([\d,]+)/i);
+    if (todayMatch) {
+      const parsed = Number(todayMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(parsed)) todayPoints = parsed;
+    }
+
+    if (foundMax !== null && foundMax > 0) {
+      return { ok: true, pointProgress: foundProgress, pointProgressMax: foundMax, todayPoints };
+    }
+    return null;
+  };
+
+  let extracted = findDesktopNumbers();
+  if (!extracted) {
+    const breakdownRegex = /points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i;
+    const clickTargets = Array.from(document.querySelectorAll('button, a, [role="button"], span, div'));
+    const trigger = clickTargets.find((el) => {
+      const txt = (el.textContent || '').trim();
+      return txt.length > 0 && txt.length < 40 && breakdownRegex.test(txt);
+    });
+
+    if (trigger && typeof trigger.click === 'function') {
+      trigger.click();
+      const deadlineDrawer = Date.now() + 5000;
+      while (Date.now() < deadlineDrawer) {
+        await sleepLocal(300);
+        extracted = findDesktopNumbers();
+        if (extracted) break;
+      }
     }
   }
 
-  const remainingPoints = Math.max(0, pointProgressMax - pointProgress);
-  const remainingSearches = remainingPoints > 0
-    ? Math.min(MAX_TABS, Math.ceil(remainingPoints / pointsPerSearch))
-    : 0;
-  const isCompleted = pointProgressMax > 0 && remainingPoints === 0;
-  const availablePoints = typeof userStatus.availablePoints === 'number' && Number.isFinite(userStatus.availablePoints)
-    ? userStatus.availablePoints
-    : null;
+  if (extracted) {
+    return extracted;
+  }
 
+  try {
+    const apiRes = await fetch('/api/getuserinfo?type=1', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    if (apiRes.ok) {
+      const json = await apiRes.json();
+      const uStatus = (json && json.dashboard && json.dashboard.userStatus) || (json && json.userStatus);
+      const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
+      if (Array.isArray(pc) && pc.length > 0) {
+        let p = 0;
+        let m = 0;
+        for (const item of pc) {
+          if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
+          if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
+        }
+        if (m > 0) {
+          return {
+            ok: true,
+            pointProgress: p,
+            pointProgressMax: m,
+            todayPoints: null,
+          };
+        }
+      }
+    }
+  } catch (_e) {
+    // Ignore API fallback errors
+  }
+
+  return { ok: false, reason: 'not_logged_in', error: 'Chưa đăng nhập Microsoft Rewards.' };
+}
+
+async function saveLastRewardsStatus(status) {
+  try {
+    await chrome.storage.local.set({ [LAST_REWARDS_KEY]: status });
+  } catch (error) {
+    console.error('Failed to persist lastRewardsStatus:', error);
+  }
+}
+
+async function getCachedRewardsStatusToday() {
+  try {
+    const stored = await chrome.storage.local.get(LAST_REWARDS_KEY);
+    const cached = stored && stored[LAST_REWARDS_KEY];
+    if (cached && typeof cached === 'object' && typeof cached.checkedAt === 'number') {
+      if (getLocalDateKey(cached.checkedAt) === getLocalDateKey()) {
+        return cached;
+      }
+    }
+  } catch (_e) {
+    // Ignore storage read errors
+  }
   return {
-    ok: true,
-    isCompleted,
-    pointProgress,
-    pointProgressMax,
-    remainingPoints,
-    remainingSearches,
-    pointsPerSearch,
-    availablePoints,
+    ok: false,
+    reason: 'not_checked',
+    error: 'Chưa kiểm tra hôm nay. Bấm "Bắt đầu" hoặc "↻" để kiểm tra.',
   };
 }
 
 /**
- * Fetches current Desktop search progress from Microsoft Rewards using the active browser session.
+ * Waits for an open `rewards.bing.com/earn` tab to finish loading and reads its DOM progress.
+ * @param {number} tabId - Open tab ID.
+ * @param {AbortSignal} [signal] - Optional abort signal.
  * @returns {Promise<object>}
  */
-async function fetchRewardsDesktopStatus() {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REWARDS_FETCH_TIMEOUT_MS);
+async function scrapeRewardsDesktopFromTab(tabId, signal) {
+  await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+  if ((signal && signal.aborted) || tabClosedMidSession) {
+    return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
+  }
 
   try {
-    const response = await fetch(REWARDS_USERINFO_URL, {
-      method: 'GET',
-      credentials: 'include',
-      headers: {
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      signal: controller.signal,
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: extractRewardsFromEarnPage,
     });
-
-    if (!response.ok) {
+    const raw = results && results[0] && results[0].result;
+    if (!raw || !raw.ok) {
       return {
         ok: false,
-        reason: 'not_logged_in',
-        error: 'Chưa đăng nhập Microsoft Rewards.',
+        reason: (raw && raw.reason) || 'not_logged_in',
+        error: (raw && raw.error) || 'Chưa đăng nhập Microsoft Rewards.',
       };
     }
 
-    if (response.url && !response.url.startsWith('https://rewards.bing.com/')) {
-      return {
-        ok: false,
-        reason: 'not_logged_in',
-        error: 'Chưa đăng nhập Microsoft Rewards.',
-      };
-    }
-
-    let json;
-    try {
-      json = await response.json();
-    } catch (_parseErr) {
-      return {
-        ok: false,
-        reason: 'not_logged_in',
-        error: 'Chưa đăng nhập Microsoft Rewards.',
-      };
-    }
-
-    return parseRewardsDesktopStatus(json);
-  } catch (_err) {
+    const normalized = buildRewardsStatus(raw.pointProgress, raw.pointProgressMax, {
+      todayPoints: raw.todayPoints,
+    });
+    await saveLastRewardsStatus(normalized);
+    return normalized;
+  } catch (_scriptErr) {
     return {
       ok: false,
-      reason: 'network_error',
-      error: 'Không thể kết nối Microsoft Rewards.',
+      reason: 'not_logged_in',
+      error: 'Vui lòng đăng nhập Microsoft Rewards trên tab vừa mở rồi thử lại.',
     };
+  }
+}
+
+/**
+ * Opens a temporary background tab to `rewards.bing.com/earn`, reads Desktop search progress,
+ * persists the snapshot, and closes the temporary tab.
+ * @returns {Promise<object>}
+ */
+async function checkRewardsDesktopInBackgroundTab() {
+  let tempTab = null;
+  try {
+    tempTab = await chrome.tabs.create({ url: REWARDS_EARN_URL, active: false });
+    if (!tempTab || typeof tempTab.id !== 'number') {
+      return { ok: false, reason: 'network_error', error: 'Không thể mở trang Microsoft Rewards.' };
+    }
+    const status = await scrapeRewardsDesktopFromTab(tempTab.id);
+    if (!status.ok && status.reason === 'not_logged_in') {
+      await saveLastRewardsStatus({ ...status, checkedAt: Date.now() });
+    }
+    return status;
+  } catch (_err) {
+    return { ok: false, reason: 'network_error', error: 'Không thể kết nối Microsoft Rewards.' };
   } finally {
-    clearTimeout(timeoutId);
+    if (tempTab && typeof tempTab.id === 'number') {
+      await chrome.tabs.remove(tempTab.id).catch(() => {});
+    }
   }
 }
 
@@ -824,6 +1013,7 @@ async function getTrendingNewsTopics(options = {}) {
  */
 async function getSettings() {
   const defaults = {
+    runMode: 'auto_desktop',
     tabsToOpen: 1,
     delayMode: 'immediate',
     fixedDelaySeconds: 5,
@@ -836,6 +1026,9 @@ async function getSettings() {
   };
   const raw = await chrome.storage.local.get(defaults);
 
+  const runMode = ALLOWED_RUN_MODES.has(raw.runMode)
+    ? raw.runMode
+    : defaults.runMode;
   const tabsToOpen = isValidInt(raw.tabsToOpen, MIN_TABS, MAX_TABS)
     ? raw.tabsToOpen
     : defaults.tabsToOpen;
@@ -866,6 +1059,7 @@ async function getSettings() {
   }
 
   return {
+    runMode,
     tabsToOpen,
     delayMode,
     fixedDelaySeconds,
@@ -924,25 +1118,133 @@ function selectSearchTopics(settings, allTopics, seenTopics = {}) {
   };
 }
 
+async function resolveTopicPoolSettings(settings, targetCount) {
+  let effectiveSettings = { ...settings, tabsToOpen: targetCount };
+  if (settings.useTrendingTopics) {
+    const trending = await getTrendingNewsTopics({ sourceIds: settings.trendingSources });
+    if (trending && Array.isArray(trending.topics) && trending.topics.length > 0) {
+      const combinedPool = trending.topics.length >= targetCount
+        ? trending.topics
+        : trending.topics.concat(settings.customTopics || []);
+      effectiveSettings = { ...effectiveSettings, customTopics: combinedPool };
+    }
+  }
+  return effectiveSettings;
+}
+
 /**
- * Executes the sequential search process in a single tab.
- * Mutates `executedTopics` incrementally so partial runs survive stops/closures.
- * @param {string[]} selectedTopics - The topics to search for.
- * @param {object} settings - The sanitized extension settings.
- * @param {string[]} executedTopics - Output array collecting actually executed topics.
- * @param {AbortSignal} signal - Signal aborted on Stop or active tab closure.
+ * Navigates an existing search tab sequentially through `topicsBatch`.
+ * Shares delay, immediate load-wait, and error handling across manual and auto modes.
+ * @param {object} params
+ * @returns {Promise<{ completedBatch: boolean, pendingLoadWaiter: object|null }>}
+ */
+async function navigateSearchBatch({
+  tabId,
+  topicsBatch,
+  startIndex,
+  initialTabStatus,
+  previousTopic,
+  settings,
+  executedTopics,
+  signal,
+  waitFinalLoad,
+}) {
+  const { delayMode, fixedDelaySeconds } = settings;
+  let prevTopic = previousTopic;
+  let pendingLoadWaiter = null;
+
+  try {
+    for (let i = startIndex; i < topicsBatch.length; i++) {
+      if (stopRequested || tabClosedMidSession) {
+        return { completedBatch: false, pendingLoadWaiter };
+      }
+
+      if (delayMode === 'immediate') {
+        if (i === 0) {
+          // Navigating an already-open tab (e.g. from rewards.bing.com/earn)
+          if (initialTabStatus && initialTabStatus !== 'complete') {
+            await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+          }
+        } else if (i === 1 && startIndex === 1) {
+          if (initialTabStatus !== 'complete') {
+            await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+          }
+        } else if (pendingLoadWaiter) {
+          await pendingLoadWaiter.promise;
+          pendingLoadWaiter = null;
+        }
+      } else if (!(i === 0 && startIndex === 0)) {
+        const delayMs = delayMode === 'fixed'
+          ? fixedDelaySeconds * 1000
+          : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
+        await abortableSleep(delayMs, signal);
+      }
+
+      if (stopRequested || tabClosedMidSession) {
+        return { completedBatch: false, pendingLoadWaiter };
+      }
+
+      const topic = topicsBatch[i];
+      const url = buildBingUrl(topic, prevTopic ? { pq: prevTopic } : {});
+      const isLastTopic = i === topicsBatch.length - 1;
+      const needsLoadWait = (delayMode === 'immediate' && !isLastTopic) || (isLastTopic && waitFinalLoad);
+
+      if (needsLoadWait) {
+        pendingLoadWaiter = createTabLoadWaiter(
+          tabId,
+          isLastTopic ? FINAL_LOAD_TIMEOUT_MS : IMMEDIATE_LOAD_TIMEOUT_MS,
+          signal
+        );
+      }
+
+      try {
+        await chrome.tabs.update(tabId, { url });
+      } catch (error) {
+        if (pendingLoadWaiter) {
+          pendingLoadWaiter.cancel();
+          pendingLoadWaiter = null;
+        }
+        console.warn('Failed to update tab (tab may have been closed):', error);
+        tabClosedMidSession = true;
+        activeTabId = null;
+        return { completedBatch: false, pendingLoadWaiter: null };
+      }
+
+      if (tabClosedMidSession) {
+        if (pendingLoadWaiter) {
+          pendingLoadWaiter.cancel();
+          pendingLoadWaiter = null;
+        }
+        return { completedBatch: false, pendingLoadWaiter: null };
+      }
+
+      openedTabs++;
+      prevTopic = topic;
+      executedTopics.push(topic);
+
+      await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
+      await persistSessionState();
+      sendStatus();
+    }
+
+    return { completedBatch: true, pendingLoadWaiter };
+  } catch (err) {
+    if (pendingLoadWaiter) {
+      pendingLoadWaiter.cancel();
+    }
+    throw err;
+  }
+}
+
+/**
+ * Executes the sequential search process in a single tab (manual mode).
  */
 async function runSearchSession(selectedTopics, settings, executedTopics, signal) {
   if (stopRequested || tabClosedMidSession || selectedTopics.length === 0) {
     return;
   }
 
-  const {
-    delayMode,
-    fixedDelaySeconds,
-    runInBackground,
-    autoCloseTab,
-  } = settings;
+  const { runInBackground, autoCloseTab } = settings;
   const firstTopic = selectedTopics[0];
   const firstUrl = buildBingUrl(firstTopic);
 
@@ -975,86 +1277,28 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
 
   openedTabs = 1;
   executedTopics.push(firstTopic);
-
   await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
   await persistSessionState();
   sendStatus();
 
-  let previousTopic = firstTopic;
   let pendingLoadWaiter = null;
-
   try {
-    for (let i = 1; i < selectedTopics.length; i++) {
-      if (stopRequested || tabClosedMidSession) {
-        break;
-      }
-
-      if (delayMode === 'immediate') {
-        if (i === 1) {
-          if (createdTab.status !== 'complete') {
-            await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
-          }
-        } else if (pendingLoadWaiter) {
-          await pendingLoadWaiter.promise;
-          pendingLoadWaiter = null;
-        }
-      } else {
-        const delayMs = delayMode === 'fixed'
-          ? fixedDelaySeconds * 1000
-          : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
-        await abortableSleep(delayMs, signal);
-      }
-
-      if (stopRequested || tabClosedMidSession) {
-        console.log('Stop or tab close detected. Halting operation.');
-        break;
-      }
-
-      const topic = selectedTopics[i];
-      const url = buildBingUrl(topic, { pq: previousTopic });
-      const isLastTopic = i === selectedTopics.length - 1;
-      const needsLoadWait = (delayMode === 'immediate' && !isLastTopic) || (isLastTopic && autoCloseTab);
-
-      if (needsLoadWait) {
-        pendingLoadWaiter = createTabLoadWaiter(
-          tabId,
-          isLastTopic ? FINAL_LOAD_TIMEOUT_MS : IMMEDIATE_LOAD_TIMEOUT_MS,
-          signal
-        );
-      }
-
-      try {
-        await chrome.tabs.update(tabId, { url });
-      } catch (error) {
-        if (pendingLoadWaiter) {
-          pendingLoadWaiter.cancel();
-          pendingLoadWaiter = null;
-        }
-        console.warn('Failed to update tab (tab may have been closed):', error);
-        tabClosedMidSession = true;
-        activeTabId = null;
-        break;
-      }
-
-      if (tabClosedMidSession) {
-        if (pendingLoadWaiter) {
-          pendingLoadWaiter.cancel();
-          pendingLoadWaiter = null;
-        }
-        break;
-      }
-
-      openedTabs++;
-      previousTopic = topic;
-      executedTopics.push(topic);
-
-      await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
-      await persistSessionState();
-      sendStatus();
-    }
+    const batchRes = await navigateSearchBatch({
+      tabId,
+      topicsBatch: selectedTopics,
+      startIndex: 1,
+      initialTabStatus: createdTab.status,
+      previousTopic: firstTopic,
+      settings,
+      executedTopics,
+      signal,
+      waitFinalLoad: autoCloseTab,
+    });
+    pendingLoadWaiter = batchRes.pendingLoadWaiter;
 
     if (
       autoCloseTab &&
+      batchRes.completedBatch &&
       !stopRequested &&
       !tabClosedMidSession &&
       executedTopics.length === selectedTopics.length
@@ -1088,8 +1332,152 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
 }
 
 /**
+ * Auto-completes Desktop searches in a single tab by inspecting `rewards.bing.com/earn` DOM
+ * ("Points breakdown" -> "Desktop Bing search"), running remaining searches, and verifying completion.
+ */
+async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, signal) {
+  let createdTab;
+  try {
+    createdTab = await chrome.tabs.create({ url: REWARDS_EARN_URL, active: !settings.runInBackground });
+  } catch (error) {
+    console.error('Could not create Rewards check tab:', error);
+    return { rotated: false };
+  }
+
+  if (!createdTab || typeof createdTab.id !== 'number') {
+    return { rotated: false };
+  }
+
+  const tabId = createdTab.id;
+  activeTabId = tabId;
+
+  const onTabRemoved = (closedTabId) => {
+    if (closedTabId === tabId) {
+      tabClosedMidSession = true;
+      activeTabId = null;
+      if (activeAbortController) {
+        activeAbortController.abort('tab_closed');
+      }
+    }
+  };
+  chrome.tabs.onRemoved.addListener(onTabRemoved);
+
+  let rotated = false;
+  let keepTabOpenForLogin = false;
+  let previousPointProgress = -1;
+  let localSeen = normalizeSeenTopics(seenTopicsInput);
+  let pendingLoadWaiter = null;
+
+  try {
+    for (let round = 0; round < MAX_AUTO_TOPUP_ROUNDS; round++) {
+      if (stopRequested || tabClosedMidSession) break;
+
+      if (round > 0) {
+        try {
+          await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
+        } catch (_navErr) {
+          tabClosedMidSession = true;
+          activeTabId = null;
+          break;
+        }
+      }
+
+      const rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+      if (stopRequested || tabClosedMidSession) break;
+
+      if (!rewards.ok) {
+        if (rewards.reason === 'not_logged_in') {
+          keepTabOpenForLogin = true;
+          await saveLastRewardsStatus({
+            ok: false,
+            reason: 'not_logged_in',
+            error: 'Vui lòng đăng nhập Microsoft Rewards trên tab vừa mở rồi bấm Bắt đầu lại.',
+            checkedAt: Date.now(),
+          });
+          await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+        }
+        break;
+      }
+
+      if (rewards.isCompleted || rewards.remainingSearches <= 0) {
+        break;
+      }
+
+      if (round > 0 && rewards.pointProgress <= previousPointProgress) {
+        // Points did not advance (e.g. Bing search cooldown); avoid looping
+        break;
+      }
+      previousPointProgress = rewards.pointProgress;
+
+      const effectiveSettings = await resolveTopicPoolSettings(settings, rewards.remainingSearches);
+      const selection = selectSearchTopics(effectiveSettings, topics || {}, localSeen);
+      if (selection.rotated) {
+        rotated = true;
+        localSeen = Object.create(null);
+      }
+      const batch = selection.selectedTopics;
+      if (batch.length === 0) break;
+
+      const now = Date.now();
+      for (const t of batch) {
+        if (t) localSeen[t] = now;
+      }
+
+      totalTabs = executedTopics.length + batch.length;
+      await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
+      await persistSessionState();
+      sendStatus();
+
+      const batchRes = await navigateSearchBatch({
+        tabId,
+        topicsBatch: batch,
+        startIndex: 0,
+        initialTabStatus: 'complete',
+        previousTopic: executedTopics.length > 0 ? executedTopics[executedTopics.length - 1] : '',
+        settings,
+        executedTopics,
+        signal,
+        waitFinalLoad: true,
+      });
+
+      if (batchRes.pendingLoadWaiter) {
+        await batchRes.pendingLoadWaiter.promise;
+        batchRes.pendingLoadWaiter = null;
+      }
+
+      if (!batchRes.completedBatch || stopRequested || tabClosedMidSession) {
+        break;
+      }
+    }
+
+    if (
+      settings.autoCloseTab &&
+      !keepTabOpenForLogin &&
+      !stopRequested &&
+      !tabClosedMidSession
+    ) {
+      chrome.tabs.onRemoved.removeListener(onTabRemoved);
+      activeTabId = null;
+      try {
+        await chrome.tabs.remove(tabId);
+      } catch (_removeError) {
+        // Tab may already have been closed
+      }
+    }
+  } finally {
+    chrome.tabs.onRemoved.removeListener(onTabRemoved);
+    if (pendingLoadWaiter) {
+      pendingLoadWaiter.cancel();
+      pendingLoadWaiter = null;
+    }
+  }
+
+  return { rotated };
+}
+
+/**
  * Main orchestrator function to start the search process.
- * @param {{ overrideTabsToOpen?: number }} [options]
+ * @param {{ overrideTabsToOpen?: number, forceMode?: 'auto_desktop' | 'manual' }} [options]
  */
 const openTabs = async (options = {}) => {
   await reconcileSessionState();
@@ -1119,47 +1507,54 @@ const openTabs = async (options = {}) => {
       settings.tabsToOpen = options.overrideTabsToOpen;
     }
 
-    let effectiveSettings = settings;
-    if (settings.useTrendingTopics) {
-      const trending = await getTrendingNewsTopics({ sourceIds: settings.trendingSources });
-      if (trending && Array.isArray(trending.topics) && trending.topics.length > 0) {
-        const combinedPool = trending.topics.length >= settings.tabsToOpen
-          ? trending.topics
-          : trending.topics.concat(settings.customTopics || []);
-        effectiveSettings = { ...settings, customTopics: combinedPool };
-      }
-    }
+    const effectiveMode = ALLOWED_RUN_MODES.has(options && options.forceMode)
+      ? options.forceMode
+      : settings.runMode;
 
     try {
       await ensureTopicsLoaded();
     } catch (error) {
-      // Allow customTopics / trendingTopics to work even if built-in topics.json fails to load
       console.error('Error loading topics:', error);
     }
 
     const storageData = await chrome.storage.local.get(['seenTopics', 'runLogs']);
-    const selection = selectSearchTopics(effectiveSettings, topics || {}, storageData.seenTopics);
-    rotated = selection.rotated;
-    const selectedTopics = selection.selectedTopics;
+    await chrome.action.setBadgeBackgroundColor({ color: '#D97706' }).catch(() => {});
 
-    if (selectedTopics.length === 0) {
-      console.error('No topics available to search.');
-      return;
+    if (effectiveMode === 'auto_desktop') {
+      await chrome.action.setBadgeText({ text: '...' }).catch(() => {});
+      await persistSessionState();
+      sendStatus();
+      const autoRes = await runAutoDesktopSession(
+        settings,
+        storageData.seenTopics,
+        executedTopics,
+        activeAbortController.signal
+      );
+      rotated = Boolean(autoRes && autoRes.rotated);
+    } else {
+      const effectiveSettings = await resolveTopicPoolSettings(settings, settings.tabsToOpen);
+      const selection = selectSearchTopics(effectiveSettings, topics || {}, storageData.seenTopics);
+      rotated = selection.rotated;
+      const selectedTopics = selection.selectedTopics;
+
+      if (selectedTopics.length === 0) {
+        console.error('No topics available to search.');
+        return;
+      }
+
+      totalTabs = selectedTopics.length;
+      openedTabs = 0;
+      await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
+      await persistSessionState();
+      sendStatus();
+
+      await runSearchSession(
+        selectedTopics,
+        settings,
+        executedTopics,
+        activeAbortController.signal
+      );
     }
-
-    totalTabs = selectedTopics.length;
-    openedTabs = 0;
-    await chrome.action.setBadgeBackgroundColor({ color: '#0f766e' }).catch(() => {});
-    await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
-    await persistSessionState();
-    sendStatus();
-
-    await runSearchSession(
-      selectedTopics,
-      settings,
-      executedTopics,
-      activeAbortController.signal
-    );
 
     console.log('Search session finished. Executed topics:', executedTopics);
   } catch (error) {
@@ -1201,7 +1596,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 
   if (request.action === 'startOpeningTabs') {
-    openTabs();
+    const forceMode = ALLOWED_RUN_MODES.has(request.mode) ? request.mode : undefined;
+    openTabs(forceMode ? { forceMode } : {});
     sendResponse({ success: true });
     return;
   }
@@ -1221,45 +1617,37 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 
   if (request.action === 'getRewardsStatus') {
-    fetchRewardsDesktopStatus()
-      .then((result) => sendResponse(result))
-      .catch(() => sendResponse({ ok: false, reason: 'network_error', error: 'Không thể kết nối Microsoft Rewards.' }));
+    if (request.live === true) {
+      if (isRunning) {
+        getCachedRewardsStatusToday()
+          .then((result) => sendResponse(result))
+          .catch(() => sendResponse({ ok: false, reason: 'not_checked', error: 'Phiên đang chạy.' }));
+      } else {
+        checkRewardsDesktopInBackgroundTab()
+          .then((result) => sendResponse(result))
+          .catch(() => sendResponse({ ok: false, reason: 'network_error', error: 'Không thể kết nối Microsoft Rewards.' }));
+      }
+    } else {
+      getCachedRewardsStatusToday()
+        .then((result) => sendResponse(result))
+        .catch(() => sendResponse({ ok: false, reason: 'not_checked', error: 'Chưa kiểm tra hôm nay.' }));
+    }
     return true;
   }
 
   if (request.action === 'startRemainingDesktop') {
-    (async () => {
-      await reconcileSessionState();
-      if (isRunning) {
-        sendResponse({ success: false, error: 'Đang có phiên tìm kiếm chạy.' });
-        return;
-      }
-
-      const rewards = await fetchRewardsDesktopStatus();
-      if (!rewards.ok) {
-        sendResponse({ success: false, reason: rewards.reason, error: rewards.error });
-        return;
-      }
-
-      if (rewards.isCompleted || rewards.remainingSearches <= 0) {
-        sendResponse({
-          success: false,
-          alreadyCompleted: true,
-          rewards,
-          message: 'Đã hoàn thành chỉ tiêu tìm kiếm Desktop hôm nay!',
-        });
-        return;
-      }
-
-      openTabs({ overrideTabsToOpen: rewards.remainingSearches });
-      sendResponse({
-        success: true,
-        totalTabs: rewards.remainingSearches,
-        rewards,
+    reconcileSessionState()
+      .then(() => {
+        if (isRunning) {
+          sendResponse({ success: false, error: 'Đang có phiên tìm kiếm chạy.' });
+          return;
+        }
+        openTabs({ forceMode: 'auto_desktop' });
+        sendResponse({ success: true });
+      })
+      .catch(() => {
+        sendResponse({ success: false, error: 'Không thể khởi động phiên tìm kiếm.' });
       });
-    })().catch(() => {
-      sendResponse({ success: false, error: 'Không thể khởi động phiên tìm kiếm.' });
-    });
     return true;
   }
 
