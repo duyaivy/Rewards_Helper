@@ -4,19 +4,23 @@
   "version": "1.0",
   "description": "Tự động hóa việc tìm kiếm hàng ngày trên Bing để tích điểm Microsoft Rewards một cách nhanh chóng và hiệu quả. Tùy chỉnh số lượng tab, chủ đề tìm kiếm, và thời gian chờ để phù hợp với nhu cầu của bạn.",
   "icons": {
-    "128": "icon.svg"
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   },
   "action": {
-    "default_icon": "icon.svg",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
     "default_popup": "popup.html"
   },
   "background": {
     "service_worker": "background.js"
   },
   "permissions": [
-    "storage",
-    "tabs",
-    "alarms"
+    "storage"
   ],
   "options_page": "options.html"
 }
