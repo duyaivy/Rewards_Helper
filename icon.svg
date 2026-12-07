@@ -1,11 +1,29 @@
 <svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="100" height="100" rx="20" fill="#0078D4"/>
-  <g transform="translate(15, 15) scale(0.7)">
-    <!-- Magnifying glass handle -->
-    <path d="M80.8891 80.8891L64.2224 64.2224" stroke="white" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Magnifying glass lens -->
-    <circle cx="45" cy="45" r="28" stroke="white" stroke-width="10"/>
-    <!-- Star for 'Reward' -->
-    <path d="M45.0001 56.5L36.2021 61.4164L37.9001 51.7082L30.8002 44.9164L40.6011 43.5832L45.0001 34.5L49.3991 43.5832L59.2001 44.9164L52.1001 51.7082L53.7981 61.4164L45.0001 56.5Z" fill="#FFD700"/>
-  </g>
+  <defs>
+    <linearGradient id="ribbonLeft" x1="24" y1="8" x2="56" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0078D4"/>
+      <stop offset="100%" stop-color="#106EBE"/>
+    </linearGradient>
+    <linearGradient id="ribbonRight" x1="76" y1="8" x2="44" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#50E6FF"/>
+      <stop offset="100%" stop-color="#28A8EA"/>
+    </linearGradient>
+    <linearGradient id="medalRing" x1="20" y1="32" x2="80" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="medalFace" x1="26" y1="38" x2="74" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <!-- Microsoft Rewards V-shaped blue ribbon -->
+  <polygon points="24,8 44,8 56,42 38,42" fill="url(#ribbonLeft)"/>
+  <polygon points="76,8 56,8 44,42 62,42" fill="url(#ribbonRight)"/>
+  <!-- Gold medal -->
+  <circle cx="50" cy="62" r="30" fill="url(#medalRing)"/>
+  <circle cx="50" cy="62" r="25.5" fill="url(#medalFace)"/>
+  <!-- Center 5-point star -->
+  <polygon points="50,47.5 53.64,56.99 63.79,57.52 55.90,63.92 58.52,73.73 50,68.20 41.48,73.73 44.10,63.92 36.21,57.52 46.36,56.99" fill="#FFFBEB"/>
 </svg>
