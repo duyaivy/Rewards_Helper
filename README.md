@@ -1,9 +1,18 @@
 # Rewards Helper
 
-A lightweight Chrome / Edge browser extension (Manifest V3) that automates Bing searches to help earn Microsoft Rewards points efficiently. Built with pure Vanilla JS/HTML/CSS and zero external dependencies, it runs strictly on manual trigger (**Start** or **Chạy đủ Desktop**), uses a low-memory single-tab sequential architecture, and follows the principle of least privilege (`"permissions": ["storage"]`, `"host_permissions": ["https://rewards.bing.com/*"]`).
+A lightweight Chrome / Edge browser extension (Manifest V3) that automates Bing searches to help earn Microsoft Rewards points efficiently. Built with pure Vanilla JS/HTML/CSS and zero external dependencies, it runs strictly on manual trigger (**Chạy đủ Desktop** or **Chạy thủ công**), automatically pulls fresh daily trending topics from reputable Vietnamese news RSS feeds, uses a low-memory single-tab sequential architecture, and follows the principle of least privilege (`"permissions": ["storage"]`).
 
 ## ✨ Key Features
 
+- **Automatic Daily Trending News Topics (RSS):**
+  - Automatically fetches fresh hot topics and headlines every day from curated reputable official RSS feeds (`useTrendingTopics`, enabled by default):
+    1. **Google Trends VN** (`https://trends.google.com/trending/rss?geo=VN`)
+    2. **VnExpress** (`https://vnexpress.net/rss/tin-moi-nhat.rss`)
+    3. **Tuổi Trẻ** (`https://tuoitre.vn/rss/tin-moi-nhat.rss`)
+    4. **Dân Trí** (`https://dantri.com.vn/rss/home.rss`)
+    5. **Google News VN** (`https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi`)
+  - Caches merged keywords for up to 4 hours per calendar day (`trendingTopicsCache`), survives partial source outages, and falls back gracefully to your custom topics or `topics.json` if offline.
+  - Toggle individual sources, preview live hot keywords, refresh on demand, or copy them into your custom list inside **Options → Chủ đề tùy chỉnh**.
 - **Microsoft Rewards Desktop Progress & Auto-Complete:**
   - Checks your logged-in Microsoft Rewards Desktop search progress (`rewards.bing.com/api/getuserinfo?type=1`) right inside the popup.
   - Displays current vs. maximum daily Desktop points and estimated remaining searches, with a one-click **Chạy đủ Desktop** button to automatically run only the exact remaining searches needed for the day.
@@ -15,12 +24,12 @@ A lightweight Chrome / Edge browser extension (Manifest V3) that automates Bing 
   - **Auto-close tab after completion** (`autoCloseTab`, enabled by default): Waits for the final search page to finish loading and then automatically closes the search tab.
 - **Pre-Seeded & Custom Topics:**
   - Pre-populates **20 ready-to-use Vietnamese sample topics** (`DEFAULT_CUSTOM_TOPICS`) on first install, with a one-click **Nạp 20 chủ đề mẫu** restore button and live topic counter badge.
-  - Includes a rich built-in topic pool in `topics.json` (used when custom topics are cleared) or accepts `.txt` uploads (up to 1 MB / 5,000 topics).
+  - Includes a rich built-in topic pool in `topics.json` (used as fallback) or accepts `.txt` uploads (up to 1 MB / 5,000 topics).
   - Tracks previously used topics (`seenTopics`) and automatically rotates the pool once all unseen topics are exhausted.
 - **Flexible Delay & 7-Day Activity Logs:**
   - Choose immediate (waits for page load completion), fixed delay (`1`–`25` seconds), or random delay (`5`–`20` seconds).
   - Review recent session timestamps, search counts, and executed topics over the last 7 days, with controls to clear logs or reset seen topics.
-- **Privacy & Least Privilege:** Requests only `"permissions": ["storage"]` and `"host_permissions": ["https://rewards.bing.com/*"]` (no `"tabs"` or `"alarms"`), navigates search tabs only to `https://www.bing.com/search`, and collects zero telemetry or analytics.
+- **Privacy & Least Privilege:** Requests only `"permissions": ["storage"]` and strictly scoped `"host_permissions"` for `rewards.bing.com` and the 5 official RSS hosts (no `"tabs"` or `"alarms"`), navigates search tabs only to `https://www.bing.com/search`, and collects zero telemetry or analytics.
 
 ## 🚀 Installation
 
@@ -43,7 +52,7 @@ Since this extension is not published on the Chrome Web Store or Edge Add-ons, i
 *(Note: The extension UI is in Vietnamese.)*
 
 1. **Open the Popup:** Click the extension icon in the toolbar.
-   - **Microsoft Rewards (Desktop) card:** Shows your current Desktop search points and remaining searches (click `↻` to refresh, or **Mở Microsoft Rewards để đăng nhập** if not signed in).
+   - **Microsoft Rewards · Desktop card:** Shows your current Desktop search points and remaining searches (click `↻` to refresh, or **Mở Microsoft Rewards để đăng nhập** if not signed in).
    - **Chạy đủ Desktop:** Checks your Desktop search quota and automatically runs the exact remaining searches needed.
    - **Chạy thủ công (N lượt):** Starts a manual session using your configured `tabsToOpen` setting.
    - **Stop:** Immediately aborts an in-progress session.
@@ -52,24 +61,25 @@ Since this extension is not published on the Chrome Web Store or Edge Add-ons, i
 2. **Options Page (`Cài đặt`):**
    - **General Settings (`Cài đặt chung`):**
      - Configure the manual search count (`1`–`100`) and delay mode (`immediate`, `fixed` `1`–`25`s, or `random` `5`–`20`s).
-     - Toggle **Mở tab chạy ngầm** (`runInBackground`) and **Tự động đóng tab sau khi hoàn thành** (`autoCloseTab`).
-   - **Custom Topics (`Chủ đề tùy chỉnh`):** Edit the 20 pre-seeded topics, click **Nạp 20 chủ đề mẫu** to restore defaults, save an empty list to use built-in `topics.json`, or upload a `.txt` file.
+     - Toggle **Tự động lấy chủ đề hot từ báo chí hôm nay** (`useTrendingTopics`), **Mở tab chạy ngầm** (`runInBackground`), and **Tự động đóng tab sau khi hoàn thành** (`autoCloseTab`).
+   - **Topics & Hot News (`Chủ đề tùy chỉnh`):** Toggle RSS news sources, preview/refresh today's trending keywords, copy them to your custom list, edit the 20 pre-seeded topics, or upload a `.txt` file.
    - **Activity Logs (`Nhật ký`):** Inspect the last 7 days of run history, clear logs, or reset used topics.
-   - **About (`Giới thiệu`):** View the extension version and changelog.
+   - **About (`Giới thiệu`):** View the extension version, author (`duyaivy`), and changelog.
 
 ## 🛠️ Development
 
 Pure Vanilla JS/HTML/CSS with zero external dependencies:
 
-- **`manifest.json`**: Manifest V3 configuration using PNG icons (`icons/icon16.png`, `icons/icon48.png`, `icons/icon128.png`), `"permissions": ["storage"]`, and `"host_permissions": ["https://rewards.bing.com/*"]`.
+- **`manifest.json`**: Manifest V3 configuration using PNG icons (`icons/icon16.png`, `icons/icon48.png`, `icons/icon128.png`), `"permissions": ["storage"]`, and scoped `"host_permissions"` for `rewards.bing.com` and the 5 RSS news domains.
 - **`background.js`**: Service worker orchestrator:
+  - Pure-JS XML/RSS parser (`parseRssTitles()`, `normalizeHeadlineToQuery()`, `decodeXmlEntities()`) + 4-hour/daily cache (`getTrendingNewsTopics()`).
   - Seeds 20 default sample custom topics (`ensureDefaultCustomTopicsSeeded()`), memoizes `topics.json` (`ensureTopicsLoaded()`), and sanitizes settings (`getSettings()`).
   - Fetches and parses Desktop Rewards quota (`fetchRewardsDesktopStatus()`, `parseRewardsDesktopStatus()`).
   - Unbiased Fisher-Yates topic selection (`selectSearchTopics()`) with prototype-safe `seenTopics` lookup.
   - Single-tab sequential execution (`runSearchSession()`) using `waitForTabComplete()`, `abortableSleep()`, `runInBackground` / `autoCloseTab` support, and per-session `chrome.tabs.onRemoved` cleanup in `finally`.
   - Session state persistence and stale-badge reconciliation via `chrome.storage.session` (`sessionState`).
   - Runtime message sender validation (`sender.id === chrome.runtime.id`).
-- **`options.js` / `options.html`**: Fluent-styled Options page structured into `UI`, `Storage`, and `App` modules, using DOM element creation + `textContent` (no `innerHTML`), `chrome.runtime.lastError` rejection handling, strict integer validation, and upload limits.
+- **`options.js` / `options.html`**: Dark Slate & Emerald Teal Options page structured into `UI`, `Storage`, and `App` modules, using DOM element creation + `textContent` (no `innerHTML`), `chrome.runtime.lastError` rejection handling, strict integer validation, and upload limits.
 - **`popup.js` / `popup.html`**: Popup controller showing Desktop Rewards progress and session controls, syncing status via runtime messages and polling, with `pagehide` timer cleanup.
 
 ### Debugging
