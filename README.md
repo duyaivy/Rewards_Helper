@@ -51,18 +51,18 @@ Since this extension is not published on the Chrome Web Store or Edge Add-ons, i
 
 *(Note: The extension UI is in Vietnamese.)*
 
-1. **Open the Popup:** Click the extension icon in the toolbar.
-   - **Microsoft Rewards · Desktop card:** Shows your current Desktop search points and remaining searches (click `↻` to refresh, or **Mở Microsoft Rewards để đăng nhập** if not signed in).
-   - **Chạy đủ Desktop:** Checks your Desktop search quota and automatically runs the exact remaining searches needed.
-   - **Chạy thủ công (N lượt):** Starts a manual session using your configured `tabsToOpen` setting.
-   - **Stop:** Immediately aborts an in-progress session.
-   - **Cài đặt (Settings):** Opens the full Options page.
+1. **Open the All-in-One Popup Mini-App:** Click the extension icon in the toolbar (`390px` tabbed popup with a **Dashboard ↗** button in the header to open `options.html` anytime).
+   - **Tab 1 (`Điều khiển`):**
+     - **Microsoft Rewards · Desktop card:** Shows current Desktop search points and remaining searches (click `↻` to refresh, or **Mở Microsoft Rewards để đăng nhập** if not signed in).
+     - **Chạy đủ Desktop:** Checks your Desktop search quota and automatically runs the exact remaining searches needed.
+     - **Chạy thủ công (N lượt):** Starts a manual session using your configured `tabsToOpen` setting.
+     - **Stop:** Immediately aborts an in-progress session.
+   - **Tab 2 (`Tùy chọn`):** Configure manual search count (`1`–`100`), delay mode (`immediate`, `fixed` `1`–`25`s, or `random` `5`–`20`s), and toggles (`useTrendingTopics`, `runInBackground`, `autoCloseTab`) right inside the popup.
+   - **Tab 3 (`Tin hot & Chủ đề`):** Toggle the 5 official RSS sources, refresh/preview today's hot topics, edit custom topics, or restore the 20 sample topics.
 
-2. **Options Page (`Cài đặt`):**
-   - **General Settings (`Cài đặt chung`):**
-     - Configure the manual search count (`1`–`100`) and delay mode (`immediate`, `fixed` `1`–`25`s, or `random` `5`–`20`s).
-     - Toggle **Tự động lấy chủ đề hot từ báo chí hôm nay** (`useTrendingTopics`), **Mở tab chạy ngầm** (`runInBackground`), and **Tự động đóng tab sau khi hoàn thành** (`autoCloseTab`).
-   - **Topics & Hot News (`Chủ đề tùy chỉnh`):** Toggle RSS news sources, preview/refresh today's trending keywords, copy them to your custom list, edit the 20 pre-seeded topics, or upload a `.txt` file.
+2. **Full Left-Sidebar Dashboard (`options.html` via `Dashboard ↗`):**
+   - **General Settings (`Cài đặt chung`):** Full-width configuration for search counts, delays, trending news, background tab, and auto-close.
+   - **Trending & Custom Topics (`Tin hot & Chủ đề`):** Manage RSS sources, preview/copy trending keywords, edit custom topics, or upload a `.txt` file.
    - **Activity Logs (`Nhật ký`):** Inspect the last 7 days of run history, clear logs, or reset used topics.
    - **About (`Giới thiệu`):** View the extension version, author (`duyaivy`), and changelog.
 
@@ -79,8 +79,8 @@ Pure Vanilla JS/HTML/CSS with zero external dependencies:
   - Single-tab sequential execution (`runSearchSession()`) using `waitForTabComplete()`, `abortableSleep()`, `runInBackground` / `autoCloseTab` support, and per-session `chrome.tabs.onRemoved` cleanup in `finally`.
   - Session state persistence and stale-badge reconciliation via `chrome.storage.session` (`sessionState`).
   - Runtime message sender validation (`sender.id === chrome.runtime.id`).
-- **`options.js` / `options.html`**: Dark Slate & Emerald Teal Options page structured into `UI`, `Storage`, and `App` modules, using DOM element creation + `textContent` (no `innerHTML`), `chrome.runtime.lastError` rejection handling, strict integer validation, and upload limits.
-- **`popup.js` / `popup.html`**: Popup controller showing Desktop Rewards progress and session controls, syncing status via runtime messages and polling, with `pagehide` timer cleanup.
+- **`options.js` / `options.html`**: Left-sidebar Dark Slate & Emerald Teal Dashboard structured into `UI`, `Storage`, and `App` modules, using DOM element creation + `textContent` (no `innerHTML`), `chrome.runtime.lastError` rejection handling, strict integer validation, and upload limits.
+- **`popup.js` / `popup.html`**: All-in-one 3-tab popup mini-app (`Điều khiển`, `Tùy chọn`, `Tin hot & Chủ đề`) with a `Dashboard ↗` launcher (`chrome.runtime.openOptionsPage()`), Desktop Rewards progress, inline settings/topic editing, runtime message syncing + polling, and `pagehide` timer cleanup.
 
 ### Debugging
 
