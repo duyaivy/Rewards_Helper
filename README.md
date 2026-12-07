@@ -18,8 +18,9 @@ A lightweight Chrome / Edge browser extension (Manifest V3) that automates Bing 
     5. **Google News VN** (`https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi`)
   - Caches merged keywords for up to 4 hours per calendar day (`trendingTopicsCache`), survives partial source outages, and falls back gracefully to your custom topics or `topics.json`.
 - **Manual Execution Only & Low-Memory Single-Tab Design:** No automatic daily scheduling or auto-start on browser launch; creates **only 1 tab** per session and cleans up all event listeners/timers promptly.
-- **Background Tab & Auto-Close Options:**
+- **Background Tab, Random Delay & Auto-Close Defaults:**
   - `runInBackground` (enabled by default): Opens the search tab with `active: false`.
+  - `delayMode: 'random'` (default `5`–`20`s random delay between searches; or switch to `immediate` or `fixed` `1`–`25`s).
   - `autoCloseTab` (enabled by default): Waits for the final search page to finish loading and automatically closes the tab when the session finishes.
 - **Pre-Seeded & Custom Topics + 7-Day Logs:**
   - Pre-populates **20 ready-to-use Vietnamese sample topics** (`DEFAULT_CUSTOM_TOPICS`), accepts `.txt` uploads (`1 MB` / `5,000` topics), tracks `seenTopics` with smart pool rotation, and keeps 7-day activity logs.
