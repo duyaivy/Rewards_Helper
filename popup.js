@@ -511,9 +511,14 @@ document.addEventListener('DOMContentLoaded', () => {
             : 'Đang kiểm tra Rewards...';
         }
       }
-      if (status.phase === 'checking' && rewardsInfo && openRewardsBtn && openRewardsBtn.style.display === 'block') {
-        rewardsInfo.textContent = 'Đang kiểm tra trực tiếp Rewards & Daily Set...';
-        openRewardsBtn.style.display = 'none';
+      if (status.phase === 'checking') {
+        if (rewardsInfo && openRewardsBtn && openRewardsBtn.style.display === 'block') {
+          rewardsInfo.textContent = 'Đang kiểm tra trực tiếp Rewards & Daily Set...';
+          openRewardsBtn.style.display = 'none';
+        }
+        if (dailySetInfo && /đăng nhập/i.test(dailySetInfo.textContent || '')) {
+          dailySetInfo.textContent = 'Đang kiểm tra 3 nhiệm vụ Daily Set...';
+        }
       }
     } else {
       statusDisplay.textContent = 'Sẵn sàng';

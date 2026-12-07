@@ -853,8 +853,12 @@ function parseRewardsDesktopStatus(data) {
 
 /**
  * Self-contained DOM extractor injected into `https://rewards.bing.com/earn`.
- * Extracts Desktop Bing search, Daily Set Streak, Keep earning (point-giving cards),
- * and Visual Search Streak via parallel timed same-origin API + deep DOM/Shadow DOM fallback.
+ * Matches the live Next.js / React Aria (`data-rac=""`) DOM structure for:
+ * - Points breakdown -> Desktop Bing search (`X/Y`)
+ * - Daily Set Streak -> `section[role="dialog"]` `a[href]` cards
+ * - Keep earning -> point-giving `a[href]` cards (excluding 0-point promos)
+ * - Visual Search Streak -> optional Streak button (`Activity: X/Y`)
+ * Falls back to `/api/getuserinfo?type=1` only if DOM yields nothing.
  * @returns {Promise<object>}
  */
 async function extractRewardsFromEarnPage() {
@@ -863,9 +867,352 @@ async function extractRewardsFromEarnPage() {
     return { ok: false, reason: 'sso_redirect', host: location.hostname };
   }
 
-  const fetchDashboardJson = async () => {
+  const normText = (el) => ((el && (el.innerText || el.textContent)) || '').replace(/\s+/g, ' ').trim();
+
+  const isNotHidden = (el) => {
+    if (!el) return false;
+    try {
+      const st = window.getComputedStyle(el);
+      if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
+    } catch (_e) {
+      // Ignore computedStyle errors
+    }
+    return true;
+  };
+
+  const isVisibleBox = (el) => {
+    if (!isNotHidden(el) || typeof el.getBoundingClientRect !== 'function') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  const getDialogs = () =>
+    Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).filter(isNotHidden);
+
+  const findReactAriaButton = (regex, maxLen = 320) => {
+    const allBtns = Array.from(document.querySelectorAll('button[data-rac], button, [role="button"]')).filter(
+      (el) => !(el.closest && el.closest('[role="dialog"], [aria-modal="true"]'))
+    );
+
+    const pick = (requireBox) => {
+      let best = null;
+      let bestLen = Infinity;
+      for (const btn of allBtns) {
+        if (requireBox ? !isVisibleBox(btn) : !isNotHidden(btn)) continue;
+        const txt = normText(btn);
+        if (!txt || txt.length > maxLen || !regex.test(txt)) continue;
+        if (txt.length < bestLen) {
+          bestLen = txt.length;
+          best = btn;
+        }
+      }
+      return best;
+    };
+
+    return pick(true) || pick(false);
+  };
+
+  const openDialogAndWait = async (btn, checkFn, timeoutMs = 4500) => {
+    if (!btn) return null;
+    try {
+      if (typeof btn.scrollIntoView === 'function') {
+        btn.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    } catch (_e) {
+      // Ignore scroll error
+    }
+
+    // Check if an already-open dialog already satisfies checkFn
+    for (const dlg of getDialogs()) {
+      const existing = checkFn(dlg);
+      if (existing) return existing;
+    }
+
+    if (btn.getAttribute('aria-expanded') !== 'true' && typeof btn.click === 'function') {
+      btn.click();
+    }
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleepLocal(150);
+      for (const dlg of getDialogs()) {
+        const res = checkFn(dlg);
+        if (res) return res;
+      }
+    }
+    return null;
+  };
+
+  const closeDialogAndWait = async (timeoutMs = 1500) => {
+    const dialogs = getDialogs();
+    if (dialogs.length === 0) return;
+
+    const closeBtn = document.querySelector(
+      '[role="dialog"] button[aria-label*="close" i], [role="dialog"] button[aria-label*="đóng" i], [aria-modal="true"] button[aria-label*="close" i], [aria-modal="true"] button[aria-label*="đóng" i]'
+    );
+    if (closeBtn && typeof closeBtn.click === 'function') {
+      closeBtn.click();
+    } else {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+    }
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleepLocal(100);
+      if (getDialogs().length === 0) return;
+    }
+  };
+
+  const extractCardPoints = (anchorEl, fullText) => {
+    const leafEls = Array.from(anchorEl.querySelectorAll('span, div, p')).filter((e) => e.children.length === 0);
+    for (const el of leafEls) {
+      const t = (el.textContent || '').trim();
+      const m = t.match(/^[✓✔+]?\s*(5|10|15|20|25|30|40|50|100)$/);
+      if (m) return Number(m[1]);
+    }
+    const plusMatch = fullText.match(/(?:^|\s)[✓✔+]\s*(5|10|15|20|25|30|40|50|100)\b/);
+    if (plusMatch) return Number(plusMatch[1]);
+    const compMatch = fullText.match(/(?:^|\s)(5|10|15|20|25|30|40|50|100)\s+(?:completed|đã hoàn thành|hoàn tất)\b/i);
+    if (compMatch) return Number(compMatch[1]);
+    return null;
+  };
+
+  const extractCardTitleDesc = (anchorEl, fullText) => {
+    const isMetaLine = (l) =>
+      /^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l) ||
+      /^\+\d{1,3}$/.test(l);
+
+    const rawLines = (anchorEl.innerText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !isMetaLine(l));
+
+    if (rawLines.length > 0) {
+      return {
+        title: rawLines[0],
+        description: rawLines.length > 1 ? rawLines[1] : '',
+      };
+    }
+
+    const textEls = Array.from(anchorEl.querySelectorAll('h1, h2, h3, h4, p, div'))
+      .filter((e) => e.children.length === 0)
+      .map((e) => (e.textContent || '').trim())
+      .filter((t) => t.length >= 3 && !isMetaLine(t));
+
+    if (textEls.length > 0) {
+      return {
+        title: textEls[0],
+        description: textEls.length > 1 ? textEls[1] : '',
+      };
+    }
+
+    const cleaned = fullText
+      .replace(/(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)\s*$/i, '')
+      .trim();
+    return { title: cleaned, description: '' };
+  };
+
+  const findDesktopInRoot = (rootEl) => {
+    if (!rootEl) return null;
+    const text = normText(rootEl);
+    const m = text.match(
+      /(?:Desktop\s+Bing\s+search|PC\s+search|Tìm\s+kiếm\s+(?:Bing\s+)?trên\s+(?:máy\s+tính|PC))[\s\S]{0,60}?(\d+)\s*\/\s*(\d+)/i
+    );
+    if (!m) return null;
+    const progress = Number(m[1]);
+    const max = Number(m[2]);
+    if (!Number.isFinite(max) || max <= 0) return null;
+
+    let todayPoints = null;
+    const todayMatch = (document.body ? document.body.innerText : '').match(
+      /(?:Today['’]s\s+points|Điểm\s+hôm\s+nay)[\s\S]{0,40}?([\d,]+)/i
+    );
+    if (todayMatch) {
+      const parsed = Number(todayMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(parsed)) todayPoints = parsed;
+    }
+
+    return { ok: true, pointProgress: progress, pointProgressMax: max, todayPoints };
+  };
+
+  // Wait for Next.js / React Aria hydration
+  const markerRegex = /points?\s*breakdown|daily\s*set\s*streak|keep\s+earning|today['’]s\s*points|phân\s*tích\s*điểm|chuỗi\s*bộ/i;
+  const deadlineHydrate = Date.now() + 7000;
+  while (Date.now() < deadlineHydrate) {
+    const bodyTxt = document.body ? document.body.innerText : '';
+    if (document.querySelector('button[data-rac]') && markerRegex.test(bodyTxt)) {
+      await sleepLocal(200);
+      break;
+    }
+    if (markerRegex.test(bodyTxt) && bodyTxt.trim().length > 80) {
+      await sleepLocal(250);
+      break;
+    }
+    await sleepLocal(250);
+  }
+
+  // Phase A: Desktop Bing search (Points breakdown)
+  let desktopSource = 'dom';
+  let desktop = findDesktopInRoot(document.body);
+  let pbTriggerFound = false;
+
+  if (!desktop) {
+    const pbBtn = findReactAriaButton(/points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i, 120);
+    pbTriggerFound = Boolean(pbBtn);
+    if (pbBtn) {
+      desktop = await openDialogAndWait(pbBtn, findDesktopInRoot, 4500);
+      await closeDialogAndWait(1500);
+    }
+  }
+  if (!desktop) desktopSource = 'none';
+
+  // Phase B: Daily Set Streak
+  let dailySource = 'dom';
+  let dailySet = null;
+  const dsBtn = findReactAriaButton(/daily\s*set\s*streak|chuỗi\s*bộ\s*hàng\s*ngày/i, 320);
+  const dsTriggerFound = Boolean(dsBtn);
+
+  if (dsBtn) {
+    const btnText = normText(dsBtn);
+    const ratioMatch = btnText.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+    const summaryCompleted = ratioMatch ? Number(ratioMatch[1]) : 0;
+    const summaryTotal = ratioMatch ? Number(ratioMatch[2]) : 0;
+
+    const dlg = await openDialogAndWait(
+      dsBtn,
+      (d) => (d.querySelectorAll('a[href]').length > 0 ? d : null),
+      4500
+    );
+
+    if (dlg) {
+      const anchors = Array.from(dlg.querySelectorAll('a[href]'));
+      const items = [];
+      const seen = new Set();
+
+      for (const a of anchors) {
+        const href = a.href || '';
+        const text = normText(a);
+        if (!href || text.length < 3) continue;
+        const { title, description } = extractCardTitleDesc(a, text);
+        if (!title || seen.has(title.toLowerCase())) continue;
+        seen.add(title.toLowerCase());
+
+        const points = extractCardPoints(a, text);
+        const complete =
+          /(?:\b|\d)completed\b|đã hoàn thành|hoàn tất/i.test(text) ||
+          (summaryTotal > 0 && summaryCompleted >= summaryTotal);
+
+        items.push({
+          title,
+          description,
+          destinationUrl: href,
+          complete,
+          points,
+          promotionType: 'daily_set_dom',
+        });
+        if (items.length >= 5) break;
+      }
+
+      if (items.length > 0) {
+        dailySet = {
+          total: items.length,
+          completed: items.filter((i) => i.complete).length,
+          items,
+        };
+      }
+      await closeDialogAndWait(1500);
+    }
+
+    if (!dailySet && summaryTotal > 0) {
+      dailySource = 'summary';
+      dailySet = { total: summaryTotal, completed: summaryCompleted, items: [] };
+    }
+  }
+  if (!dailySet) dailySource = 'none';
+
+  // Phase C: Keep earning (point-giving <a> cards only)
+  let keepEarning = null;
+  let keepSource = 'none';
+  const keHeading = Array.from(document.querySelectorAll('h1, h2, h3, h4')).find((el) =>
+    /^(?:keep\s+earning|tiếp\s+tục\s+kiếm\s+điểm)$/i.test((el.textContent || '').trim())
+  );
+
+  if (keHeading) {
+    let keSection = keHeading.parentElement;
+    for (let depth = 0; depth < 5 && keSection && keSection !== document.body; depth++) {
+      if (keSection.querySelectorAll('a[href]').length > 0) break;
+      const toggleBtn = keSection.querySelector('button[aria-label*="keep earning" i], button[aria-expanded="false"]');
+      if (toggleBtn && toggleBtn.getAttribute('aria-expanded') === 'false') {
+        toggleBtn.click();
+        await sleepLocal(350);
+        if (keSection.querySelectorAll('a[href]').length > 0) break;
+      }
+      keSection = keSection.parentElement;
+    }
+
+    if (keSection && keSection !== document.body) {
+      const headerRatio = normText(keSection).match(/(?:Keep\s+earning|Tiếp\s+tục\s+kiếm\s+điểm)\s+(\d+)\s*\/\s*(\d+)/i);
+      const anchors = Array.from(keSection.querySelectorAll('a[href]'));
+      const items = [];
+      const seen = new Set();
+
+      for (const a of anchors) {
+        const text = normText(a);
+        const points = extractCardPoints(a, text);
+        if (!points || points <= 0) continue; // Strictly exclude 0-point promos (Wallpaper, Referrals, etc.)
+
+        const { title, description } = extractCardTitleDesc(a, text);
+        if (!title || seen.has(title.toLowerCase())) continue;
+        seen.add(title.toLowerCase());
+
+        const complete = /(?:\b|\d)completed\b|đã hoàn thành|hoàn tất/i.test(text);
+        items.push({
+          title,
+          description,
+          destinationUrl: a.href || '',
+          complete,
+          points,
+          promotionType: 'keep_earning_dom',
+        });
+        if (items.length >= 12) break;
+      }
+
+      if (items.length > 0 || headerRatio) {
+        keepSource = 'dom';
+        keepEarning = {
+          totalPoints: items.length > 0
+            ? items.reduce((acc, i) => acc + (i.points || 0), 0)
+            : (headerRatio ? Number(headerRatio[2]) : 0),
+          earnedPoints: items.length > 0
+            ? items.reduce((acc, i) => acc + (i.complete ? (i.points || 0) : 0), 0)
+            : (headerRatio ? Number(headerRatio[1]) : 0),
+          total: items.length,
+          completed: items.filter((i) => i.complete).length,
+          items,
+        };
+      }
+    }
+  }
+
+  // Phase D: Visual Search Streak (optional per account)
+  let visualSearch = null;
+  const vsBtn = findReactAriaButton(/visual\s+search(?:\s+streak)?|tìm\s+kiếm\s+(?:bằng\s+)?hình\s+ảnh/i, 320);
+  if (vsBtn) {
+    const txt = normText(vsBtn);
+    const ratio = txt.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i) || txt.match(/(\d+)\s*\/\s*(\d+)/);
+    const isDone = /\bcompleted\b|đã hoàn thành/i.test(txt);
+    visualSearch = {
+      available: true,
+      completed: ratio ? Number(ratio[1]) : (isDone ? 1 : 0),
+      total: ratio ? Number(ratio[2]) : 1,
+      destinationUrl: vsBtn.href || '',
+    };
+  }
+
+  // Classic dashboard API fallback (only if DOM found neither Desktop nor Daily Set)
+  if (!desktop && !dailySet) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const tid = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+    const tid = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
     try {
       const apiRes = await fetch('/api/getuserinfo?type=1', {
         method: 'GET',
@@ -874,797 +1221,30 @@ async function extractRewardsFromEarnPage() {
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
         signal: ctrl ? ctrl.signal : undefined,
       });
-      if (!apiRes.ok) return null;
-      try {
-        const finalHost = new URL(apiRes.url, location.origin).hostname;
-        if (!finalHost.endsWith('rewards.bing.com')) return null;
-      } catch (_urlErr) {
-        return null;
-      }
       const ctype = (apiRes.headers.get('content-type') || '').toLowerCase();
-      if (!ctype.includes('json')) return null;
-      return await apiRes.json();
+      if (apiRes.ok && ctype.includes('json')) {
+        const json = await apiRes.json();
+        const uStatus = (json && json.dashboard && json.dashboard.userStatus) || (json && json.userStatus);
+        const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
+        if (Array.isArray(pc) && pc.length > 0) {
+          let p = 0;
+          let m = 0;
+          for (const item of pc) {
+            if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
+            if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
+          }
+          if (m > 0) {
+            desktop = { ok: true, pointProgress: p, pointProgressMax: m, todayPoints: null };
+            desktopSource = 'api';
+          }
+        }
+      }
     } catch (_e) {
-      return null;
+      // Ignore fallback API errors
     } finally {
       if (tid !== null) clearTimeout(tid);
     }
-  };
-
-  let apiSettled = false;
-  let apiResult = null;
-  const apiPromise = fetchDashboardJson().then((json) => {
-    apiSettled = true;
-    apiResult = json;
-    return json;
-  });
-
-  const queryAllDeep = (root, selector) => {
-    const out = [];
-    const seen = new Set();
-    const visit = (node) => {
-      if (!node || typeof node.querySelectorAll !== 'function') return;
-      try {
-        const matched = node.querySelectorAll(selector);
-        for (const el of matched) {
-          if (!seen.has(el)) {
-            seen.add(el);
-            out.push(el);
-          }
-        }
-        const all = node.querySelectorAll('*');
-        for (const el of all) {
-          if (el.shadowRoot) visit(el.shadowRoot);
-        }
-      } catch (_e) {
-        // Ignore invalid selector or closed root
-      }
-    };
-    visit(root || document);
-    return out;
-  };
-
-  const getDeepVisibleText = () => {
-    const chunks = [];
-    if (document.body && document.body.innerText) {
-      chunks.push(document.body.innerText);
-    }
-    const visitShadows = (node) => {
-      if (!node || typeof node.querySelectorAll !== 'function') return;
-      for (const el of node.querySelectorAll('*')) {
-        if (el.shadowRoot) {
-          const st = (el.shadowRoot.textContent || '').trim();
-          if (st) chunks.push(st);
-          visitShadows(el.shadowRoot);
-        }
-      }
-    };
-    visitShadows(document);
-    return chunks.join('\n').slice(0, 120000);
-  };
-
-  const isNotHidden = (el) => {
-    if (!el) return false;
-    try {
-      const style = window.getComputedStyle(el);
-      if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
-    } catch (_e) {
-      // Ignore computedStyle errors
-    }
-    return true;
-  };
-
-  const findBestClickable = (regex, maxLen = 60, rootEl = document) => {
-    const isVisible = (el) => {
-      if (!el || typeof el.getBoundingClientRect !== 'function') return false;
-      if (!isNotHidden(el)) return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    };
-
-    const pickShortest = (candidates, requireBox) => {
-      let best = null;
-      let bestLen = Infinity;
-      for (const el of candidates) {
-        const target = (el.closest && el.closest('button, a, [role="button"]')) || el;
-        if (requireBox ? !isVisible(target) : !isNotHidden(target)) continue;
-        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!txt || txt.length > maxLen || !regex.test(txt)) continue;
-        const targetTxt = (target.textContent || '').replace(/\s+/g, ' ').trim();
-        const scoreLen = targetTxt.length > 0 && targetTxt.length <= maxLen + 30 ? targetTxt.length : txt.length;
-        if (scoreLen < bestLen) {
-          bestLen = scoreLen;
-          best = target;
-        }
-      }
-      return best;
-    };
-
-    const interactive = queryAllDeep(rootEl, 'button, a, [role="button"], [tabindex="0"]');
-    const fallback = queryAllDeep(rootEl, 'div, span, p, h1, h2, h3');
-    return (
-      pickShortest(interactive, true) ||
-      pickShortest(fallback, true) ||
-      pickShortest(interactive, false) ||
-      pickShortest(fallback, false)
-    );
-  };
-
-  const clickElementReliably = async (el) => {
-    if (!el) return;
-    try {
-      if (typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ block: 'center', behavior: 'instant' });
-      }
-    } catch (_e) {
-      // Ignore scroll error
-    }
-    if (typeof el.click === 'function') {
-      el.click();
-    }
-    await sleepLocal(250);
-    const hasDialog = queryAllDeep(document, '[role="dialog"], [aria-modal="true"]').length > 0;
-    if (!hasDialog && typeof el.dispatchEvent === 'function') {
-      try {
-        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-      } catch (_e) {
-        // Ignore mouse event dispatch error
-      }
-    }
-  };
-
-  const closeOpenDialog = async () => {
-    const closeBtns = queryAllDeep(
-      document,
-      '[role="dialog"] button[aria-label*="close" i], [role="dialog"] button[aria-label*="đóng" i], [aria-modal="true"] button[aria-label*="close" i], [aria-modal="true"] button[aria-label*="đóng" i]'
-    );
-    const closeBtn = closeBtns.find((b) => typeof b.click === 'function');
-    if (closeBtn) {
-      closeBtn.click();
-      await sleepLocal(250);
-    } else {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
-      await sleepLocal(200);
-    }
-  };
-
-  const extractApiDesktop = (json) => {
-    const uStatus = (json && json.dashboard && json.dashboard.userStatus) || (json && json.userStatus);
-    const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
-    if (!Array.isArray(pc) || pc.length === 0) return null;
-    let p = 0;
-    let m = 0;
-    for (const item of pc) {
-      if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
-      if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
-    }
-    if (m <= 0) return null;
-    return {
-      ok: true,
-      pointProgress: p,
-      pointProgressMax: m,
-      todayPoints: typeof uStatus.todayPoints === 'number' ? uStatus.todayPoints : null,
-    };
-  };
-
-  const extractApiDailySet = (json) => {
-    const promos = json && json.dashboard && json.dashboard.dailySetPromotions;
-    if (!promos || typeof promos !== 'object') return null;
-
-    const now = new Date();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const yyyy = now.getFullYear();
-    const mRaw = String(now.getMonth() + 1);
-    const dRaw = String(now.getDate());
-    const umm = String(now.getUTCMonth() + 1).padStart(2, '0');
-    const udd = String(now.getUTCDate()).padStart(2, '0');
-    const uyyyy = now.getUTCFullYear();
-    const candidateKeys = [
-      `${mm}/${dd}/${yyyy}`,
-      `${mRaw}/${dRaw}/${yyyy}`,
-      `${yyyy}-${mm}-${dd}`,
-      `${dd}/${mm}/${yyyy}`,
-      `${umm}/${udd}/${uyyyy}`,
-      `${uyyyy}-${umm}-${udd}`,
-      `${udd}/${umm}/${uyyyy}`,
-    ];
-
-    let list = null;
-    for (const k of candidateKeys) {
-      if (Array.isArray(promos[k]) && promos[k].length > 0) {
-        list = promos[k];
-        break;
-      }
-    }
-
-    if (!list) {
-      const todayMid = new Date(yyyy, now.getMonth(), now.getDate()).getTime();
-      let bestDiff = Infinity;
-      for (const k of Object.keys(promos)) {
-        if (!Array.isArray(promos[k]) || promos[k].length === 0) continue;
-        let dTime = NaN;
-        let m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-        if (m) {
-          dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
-        } else {
-          m = k.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-          if (m) {
-            dTime = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
-          }
-        }
-        if (!Number.isFinite(dTime)) continue;
-        const diff = Math.abs(dTime - todayMid);
-        if (diff <= 24 * 60 * 60 * 1000 && diff < bestDiff) {
-          bestDiff = diff;
-          list = promos[k];
-        }
-      }
-    }
-
-    if (!list) {
-      const nonEmptyKeys = Object.keys(promos).filter((k) => Array.isArray(promos[k]) && promos[k].length > 0);
-      if (nonEmptyKeys.length === 1) {
-        list = promos[nonEmptyKeys[0]];
-      }
-    }
-
-    if (!Array.isArray(list) || list.length === 0) return null;
-
-    const items = list.map((item) => {
-      const attrs = (item && item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
-      const maxPts = typeof item?.pointProgressMax === 'number'
-        ? item.pointProgressMax
-        : (typeof item?.pointValue === 'number'
-          ? item.pointValue
-          : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null));
-      const progPts = typeof item?.pointProgress === 'number' ? item.pointProgress : 0;
-      const isDone = Boolean(
-        item?.complete ||
-        String(attrs.complete || '').toLowerCase() === 'true' ||
-        (typeof maxPts === 'number' && maxPts > 0 && progPts >= maxPts)
-      );
-      return {
-        title: String(item?.title || attrs.title || '').trim(),
-        description: String(item?.description || attrs.description || '').trim(),
-        destinationUrl: String(item?.destinationUrl || attrs.destination || '').trim(),
-        complete: isDone,
-        points: maxPts,
-        promotionType: String(item?.promotionType || attrs.type || '').trim(),
-      };
-    });
-
-    const completed = items.filter((i) => i.complete).length;
-    return { total: items.length, completed, items };
-  };
-
-  const extractApiKeepEarning = (json) => {
-    const promos = json && json.dashboard && json.dashboard.morePromotions;
-    if (!Array.isArray(promos) || promos.length === 0) return null;
-
-    const items = [];
-    for (const item of promos) {
-      if (!item || typeof item !== 'object') continue;
-      const attrs = (item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
-      const maxPts = typeof item.pointProgressMax === 'number'
-        ? item.pointProgressMax
-        : (typeof item.pointValue === 'number'
-          ? item.pointValue
-          : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null));
-      if (!maxPts || maxPts <= 0) continue;
-
-      const title = String(item.title || attrs.title || '').trim();
-      const offerName = String(item.name || item.offerId || '').trim();
-      const promoType = String(item.promotionType || attrs.type || '').trim();
-      if (/(referral|wallpaper|appdownload|bingapp)/i.test(`${offerName} ${title} ${promoType}`)) {
-        continue;
-      }
-
-      const progPts = typeof item.pointProgress === 'number' ? item.pointProgress : 0;
-      const isDone = Boolean(
-        item.complete ||
-        String(attrs.complete || '').toLowerCase() === 'true' ||
-        progPts >= maxPts
-      );
-      items.push({
-        title,
-        description: String(item.description || attrs.description || '').trim(),
-        destinationUrl: String(item.destinationUrl || attrs.destination || '').trim(),
-        complete: isDone,
-        points: maxPts,
-        promotionType: promoType,
-      });
-    }
-
-    if (items.length === 0) return null;
-    const totalPoints = items.reduce((a, i) => a + (i.points || 0), 0);
-    const earnedPoints = items.reduce((a, i) => a + (i.complete ? (i.points || 0) : 0), 0);
-    return {
-      totalPoints,
-      earnedPoints,
-      total: items.length,
-      completed: items.filter((i) => i.complete).length,
-      items,
-    };
-  };
-
-  const findDesktopNumbers = () => {
-    const labelRegex = /^(?:desktop\s+bing\s+search|pc\s+search|tìm\s+kiếm\s+(?:bing\s+)?trên\s+(?:máy\s+tính|pc))$/i;
-    const ratioRegex = /(\d+)\s*\/\s*(\d+)/;
-    const allEls = queryAllDeep(document, 'div, span, p, td, th, li');
-
-    let foundProgress = null;
-    let foundMax = null;
-
-    for (const el of allEls) {
-      if (el.children.length > 2) continue;
-      const t = (el.textContent || '').trim();
-      if (!t || !labelRegex.test(t)) continue;
-
-      const candidates = [
-        el.nextElementSibling ? el.nextElementSibling.textContent : '',
-        el.parentElement ? el.parentElement.textContent : '',
-        el.parentElement && el.parentElement.parentElement ? el.parentElement.parentElement.textContent : '',
-      ];
-      for (const cand of candidates) {
-        const m = String(cand || '').match(ratioRegex);
-        if (m) {
-          foundProgress = Number(m[1]);
-          foundMax = Number(m[2]);
-          break;
-        }
-      }
-      if (foundMax !== null) break;
-    }
-
-    const bodyText = getDeepVisibleText();
-    if (foundMax === null) {
-      const bodyMatch = bodyText.match(
-        /(?:Desktop\s+Bing\s+search|PC\s+search|Tìm\s+kiếm\s+(?:Bing\s+)?trên\s+(?:máy\s+tính|PC))[\s\S]{0,60}?(\d+)\s*\/\s*(\d+)/i
-      );
-      if (bodyMatch) {
-        foundProgress = Number(bodyMatch[1]);
-        foundMax = Number(bodyMatch[2]);
-      }
-    }
-
-    let todayPoints = null;
-    const todayMatch = bodyText.match(/(?:Today['’]s\s+points|Điểm\s+hôm\s+nay)[\s\S]{0,40}?([\d,]+)/i);
-    if (todayMatch) {
-      const parsed = Number(todayMatch[1].replace(/,/g, ''));
-      if (Number.isFinite(parsed)) todayPoints = parsed;
-    }
-
-    if (foundMax !== null && foundMax > 0) {
-      return { ok: true, pointProgress: foundProgress, pointProgressMax: foundMax, todayPoints };
-    }
-    return null;
-  };
-
-  const findDailySetSummaryCard = () => {
-    const headings = queryAllDeep(document, 'h1, h2, h3, h4, div, span, p').filter((el) => {
-      if (el.children.length > 3) return false;
-      const t = (el.textContent || '').trim();
-      return /^(?:daily\s*set\s*streak|chuỗi\s*bộ\s*hàng\s*ngày)$/i.test(t);
-    });
-    for (const h of headings) {
-      if (h.closest && h.closest('[role="dialog"], [aria-modal="true"]')) continue;
-      let cur = h.parentElement;
-      for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
-        const txt = (cur.innerText || cur.textContent || '').trim();
-        const ratio = txt.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
-        if (ratio && txt.length < 400) {
-          const trig = findBestClickable(/(?:Activity|Hoạt\s*động)\s*:\s*\d+\s*\/\s*\d+|daily\s*set\s*streak/i, 60, cur) || cur;
-          return {
-            completed: Number(ratio[1]),
-            total: Number(ratio[2]),
-            trigger: trig,
-          };
-        }
-        cur = cur.parentElement;
-      }
-    }
-    return null;
-  };
-
-  const findDailySetFromDom = () => {
-    const parseScope = (scopeEl) => {
-      if (!scopeEl) return null;
-      const scopeText = (scopeEl.innerText || scopeEl.textContent || '').trim();
-      if (!scopeText) return null;
-
-      const ratioMatch = scopeText.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
-      const isDailyDrawer = /daily\s*set\s*streak|complete\s+all\s+3\s+activities|chuỗi\s*bộ\s*hàng\s*ngày/i.test(scopeText);
-      if (!isDailyDrawer) return null;
-
-      const totalCount = ratioMatch ? Number(ratioMatch[2]) : 0;
-      const completedCount = ratioMatch ? Number(ratioMatch[1]) : 0;
-
-      const pickCardCandidates = (selector) => {
-        const els = queryAllDeep(scopeEl, selector);
-        return els.filter((el) => {
-          const aria = (el.getAttribute && el.getAttribute('aria-label')) || '';
-          if (/close|đóng/i.test(aria)) return false;
-          const text = (el.innerText || el.textContent || '').trim();
-          if (!text || text.length < 10 || text.length > 260) return false;
-          if (/daily\s*set\s*streak|resets\s+in|complete\s+all\s+3\s+activities|activity\s*:\s*\d+\s*\/\s*\d+/i.test(text)) {
-            return false;
-          }
-          const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-          if (lines.length === 0) return false;
-          const meaningfulLines = lines.filter(
-            (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
-          );
-          if (meaningfulLines.length === 0 || !/[a-zA-ZÀ-ỹ]{3,}/.test(meaningfulLines[0])) {
-            return false;
-          }
-          return (
-            /\b(?:completed|đã hoàn thành|hoàn tất)\b/i.test(text) ||
-            /^\+?\s*\d{1,3}$/.test(lines[lines.length - 1]) ||
-            /\b(?:10|30|50)\b/.test(text) ||
-            Boolean(el.tagName === 'A' || el.querySelector('a[href]'))
-          );
-        });
-      };
-
-      let cardCandidates = pickCardCandidates('a[href], [role="button"], button');
-      if (cardCandidates.length === 0) {
-        cardCandidates = pickCardCandidates('article, section, div');
-      }
-
-      const leafCards = cardCandidates.filter(
-        (el) => !cardCandidates.some((other) => other !== el && el.contains(other))
-      );
-
-      const items = [];
-      const seenTitles = new Set();
-
-      for (const el of leafCards) {
-        const text = (el.innerText || el.textContent || '').trim();
-        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        const filteredLines = lines.filter(
-          (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
-        );
-        if (filteredLines.length === 0) continue;
-
-        const title = filteredLines[0];
-        if (!title || title.length < 3 || seenTitles.has(title.toLowerCase())) continue;
-
-        const description = filteredLines.length > 1 ? filteredLines[1] : '';
-        const anchor = el.tagName === 'A' ? el : (el.querySelector('a[href]') || (el.closest ? el.closest('a[href]') : null));
-        const href = anchor && anchor.getAttribute('href') ? anchor.href : '';
-        const pointsMatch = text.match(/(?:^|\n|\s)[✓✔+]?\s*(\d{1,3})(?:\s*(?:pts?|points?|điểm))?(?:\n|$|\s+Completed)/i);
-        const points = pointsMatch ? Number(pointsMatch[1]) : null;
-        const complete = /\bcompleted\b|đã hoàn thành|hoàn tất/i.test(text);
-
-        seenTitles.add(title.toLowerCase());
-        items.push({
-          title,
-          description,
-          destinationUrl: href,
-          complete,
-          points,
-          promotionType: 'dom_card',
-        });
-        if (items.length >= 5) break;
-      }
-
-      if (items.length === 0 && totalCount === 0) return null;
-      return {
-        total: items.length > 0 ? items.length : totalCount,
-        completed: items.length > 0 ? items.filter((i) => i.complete).length : completedCount,
-        items,
-      };
-    };
-
-    // Only parse Daily Set cards inside an open dialog/drawer so Keep earning cards are never mixed in
-    const dialogs = queryAllDeep(document, '[role="dialog"], [aria-modal="true"]');
-    for (const dlg of dialogs) {
-      const parsed = parseScope(dlg);
-      if (parsed && parsed.items.length > 0) return parsed;
-    }
-
-    return null;
-  };
-
-  const findKeepEarningFromDom = () => {
-    const headings = queryAllDeep(document, 'h1, h2, h3, h4, div, span, p').filter((el) => {
-      if (el.children.length > 3) return false;
-      const t = (el.textContent || '').trim();
-      return /^(?:keep\s+earning|tiếp\s+tục\s+kiếm\s+điểm)$/i.test(t);
-    });
-
-    for (const h of headings) {
-      let cur = h.parentElement;
-      for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
-        const scopeText = (cur.innerText || cur.textContent || '').trim();
-        if (scopeText.length > 80 && scopeText.length < 15000) {
-          const headerRatio = scopeText.match(/^[^\n]*\b(\d+)\s*\/\s*(\d+)\b/m);
-          const pickCandidates = (selector) => {
-            const els = queryAllDeep(cur, selector);
-            return els.filter((el) => {
-              const aria = (el.getAttribute && el.getAttribute('aria-label')) || '';
-              if (/close|đóng|collapse|expand/i.test(aria)) return false;
-              const text = (el.innerText || el.textContent || '').trim();
-              if (!text || text.length < 8 || text.length > 280) return false;
-              if (/^keep\s+earning/i.test(text)) return false;
-
-              const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-              const ptsLine = lines.find((l) => /^[✓✔+]?\s*(\d{1,3})\s*(?:pts?|points?|điểm)?$/i.test(l));
-              if (!ptsLine) return false;
-              const meaningful = lines.filter(
-                (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
-              );
-              return meaningful.length > 0 && /[a-zA-ZÀ-ỹ]{3,}/.test(meaningful[0]);
-            });
-          };
-
-          let candidates = pickCandidates('a[href], [role="button"], button');
-          if (candidates.length === 0) {
-            candidates = pickCandidates('article, section, div');
-          }
-          const leafCards = candidates.filter(
-            (el) => !candidates.some((other) => other !== el && el.contains(other))
-          );
-
-          if (leafCards.length > 0 || headerRatio) {
-            const items = [];
-            const seenTitles = new Set();
-            for (const el of leafCards) {
-              const text = (el.innerText || el.textContent || '').trim();
-              const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-              const ptsLine = lines.find((l) => /^[✓✔+]?\s*(\d{1,3})\s*(?:pts?|points?|điểm)?$/i.test(l));
-              const ptsMatch = ptsLine ? ptsLine.match(/(\d{1,3})/) : null;
-              const points = ptsMatch ? Number(ptsMatch[1]) : null;
-              if (!points || points <= 0) continue;
-
-              const filteredLines = lines.filter(
-                (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
-              );
-              if (filteredLines.length === 0) continue;
-
-              const title = filteredLines[0];
-              if (!title || seenTitles.has(title.toLowerCase())) continue;
-              seenTitles.add(title.toLowerCase());
-
-              const description = filteredLines.length > 1 ? filteredLines[1] : '';
-              const anchor = el.tagName === 'A' ? el : (el.querySelector('a[href]') || (el.closest ? el.closest('a[href]') : null));
-              const href = anchor && anchor.getAttribute('href') ? anchor.href : '';
-              const complete = /\bcompleted\b|đã hoàn thành|hoàn tất/i.test(text);
-
-              items.push({
-                title,
-                description,
-                destinationUrl: href,
-                complete,
-                points,
-                promotionType: 'keep_earning_dom',
-              });
-              if (items.length >= 12) break;
-            }
-
-            const totalPoints = items.length > 0
-              ? items.reduce((a, i) => a + (i.points || 0), 0)
-              : (headerRatio ? Number(headerRatio[2]) : 0);
-            const earnedPoints = items.length > 0
-              ? items.reduce((a, i) => a + (i.complete ? (i.points || 0) : 0), 0)
-              : (headerRatio ? Number(headerRatio[1]) : 0);
-
-            return {
-              totalPoints,
-              earnedPoints,
-              total: items.length,
-              completed: items.filter((i) => i.complete).length,
-              items,
-            };
-          }
-        }
-        cur = cur.parentElement;
-      }
-    }
-    return null;
-  };
-
-  const findVisualSearchFromDom = () => {
-    const headings = queryAllDeep(document, 'h1, h2, h3, h4, div, span, p').filter((el) => {
-      if (el.children.length > 3) return false;
-      const t = (el.textContent || '').trim();
-      return /^(?:visual\s+search(?:\s+streak)?|tìm\s+kiếm\s+(?:bằng\s+)?hình\s+ảnh)$/i.test(t);
-    });
-
-    for (const h of headings) {
-      let cur = h.parentElement;
-      for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
-        const txt = (cur.innerText || cur.textContent || '').trim();
-        if (txt.length > 10 && txt.length < 400) {
-          const ratio = txt.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i) || txt.match(/(\d+)\s*\/\s*(\d+)/);
-          const anchor = cur.tagName === 'A' ? cur : cur.querySelector('a[href]');
-          const href = anchor && anchor.getAttribute('href') ? anchor.href : '';
-          if (ratio) {
-            return {
-              available: true,
-              completed: Number(ratio[1]),
-              total: Number(ratio[2]),
-              destinationUrl: href,
-            };
-          }
-          if (/visual\s+search/i.test(txt)) {
-            const isDone = /\bcompleted\b|đã hoàn thành/i.test(txt);
-            return {
-              available: true,
-              completed: isDone ? 1 : 0,
-              total: 1,
-              destinationUrl: href,
-            };
-          }
-        }
-        cur = cur.parentElement;
-      }
-    }
-    return null;
-  };
-
-  // Wait for hydration (or fast-path API if no extra DOM-only cards exist)
-  const markerRegex = /points?\s*breakdown|daily\s*set|keep\s+earning|visual\s+search|today['’]s\s*points|available\s*points|desktop\s+bing\s+search|pc\s+search|phân\s*tích\s*điểm|chuỗi\s*bộ|điểm\s*hôm\s*nay/i;
-  const deadlineHydrate = Date.now() + 7000;
-  while (Date.now() < deadlineHydrate) {
-    const deepText = getDeepVisibleText();
-    if (findDesktopNumbers() && markerRegex.test(deepText)) break;
-    if (markerRegex.test(deepText)) {
-      // Give Streaks / Keep earning cards a brief moment to finish mounting
-      await sleepLocal(350);
-      break;
-    }
-    if (apiSettled && apiResult && extractApiDesktop(apiResult) && deepText.length > 80) {
-      break;
-    }
-    await sleepLocal(300);
   }
-
-  // Phase A: Desktop Bing search progress
-  let desktopSource = 'dom';
-  let openedBreakdownDrawer = false;
-  let desktop = findDesktopNumbers();
-  let pbTriggerFound = false;
-
-  if (!desktop) {
-    let trigger = null;
-    const breakdownRegex = /points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i;
-    const deadlineTrigger = Date.now() + 3500;
-    while (Date.now() < deadlineTrigger) {
-      trigger = findBestClickable(breakdownRegex, 50);
-      if (trigger || findDesktopNumbers()) break;
-      if (apiSettled && extractApiDesktop(apiResult)) break;
-      await sleepLocal(300);
-    }
-
-    pbTriggerFound = Boolean(trigger);
-    desktop = findDesktopNumbers();
-    if (!desktop && trigger) {
-      openedBreakdownDrawer = true;
-      await clickElementReliably(trigger);
-      const deadlineDrawer = Date.now() + 4000;
-      while (Date.now() < deadlineDrawer) {
-        await sleepLocal(300);
-        desktop = findDesktopNumbers();
-        if (desktop) break;
-      }
-    }
-  }
-
-  if (openedBreakdownDrawer) {
-    await closeOpenDialog();
-  }
-
-  const apiJson = await apiPromise;
-  if (!desktop) {
-    const apiDesktop = extractApiDesktop(apiJson);
-    if (apiDesktop) {
-      desktop = apiDesktop;
-      desktopSource = 'api';
-    } else {
-      desktopSource = 'none';
-    }
-  }
-
-  // Phase B: Daily Set Streak
-  let dailySource = 'api';
-  let apiDailySet = extractApiDailySet(apiJson);
-  let domDailySet = findDailySetFromDom();
-  const dailySummary = findDailySetSummaryCard();
-  let dsTriggerFound = Boolean(dailySummary);
-
-  if (!apiDailySet || apiDailySet.items.length === 0) {
-    dailySource = 'dom';
-    if (!domDailySet || domDailySet.items.length === 0) {
-      const trigger = (dailySummary && dailySummary.trigger) ||
-        findBestClickable(/daily\s*set(?:\s*streak)?|chuỗi\s*bộ\s*hàng\s*ngày|bộ\s*hàng\s*ngày/i, 80);
-      dsTriggerFound = Boolean(trigger);
-      if (trigger) {
-        await clickElementReliably(trigger);
-        const deadlineDaily = Date.now() + 4000;
-        while (Date.now() < deadlineDaily) {
-          await sleepLocal(250);
-          domDailySet = findDailySetFromDom();
-          if (domDailySet && domDailySet.items.length > 0) break;
-        }
-        await closeOpenDialog();
-      }
-    }
-  }
-
-  let dailySet = apiDailySet;
-  if (dailySet && domDailySet) {
-    dailySource = 'api+dom';
-    const domAllDone = domDailySet.total > 0 && domDailySet.completed >= domDailySet.total;
-    const domByTitle = new Map();
-    for (const dItem of domDailySet.items || []) {
-      if (dItem.title) domByTitle.set(dItem.title.toLowerCase(), dItem);
-    }
-    dailySet.items = dailySet.items.map((aItem) => {
-      const matched = aItem.title ? domByTitle.get(aItem.title.toLowerCase()) : null;
-      return {
-        ...aItem,
-        complete: Boolean(aItem.complete || domAllDone || (matched && matched.complete)),
-        destinationUrl: aItem.destinationUrl || (matched && matched.destinationUrl) || '',
-      };
-    });
-    dailySet.completed = dailySet.items.filter((i) => i.complete).length;
-  } else if (!dailySet && domDailySet) {
-    dailySet = domDailySet;
-  } else if (!dailySet && dailySummary) {
-    dailySource = 'summary';
-    dailySet = {
-      total: dailySummary.total,
-      completed: dailySummary.completed,
-      items: [],
-    };
-  } else if (!dailySet) {
-    dailySource = 'none';
-  }
-
-  // Ensure API dailySet also respects live summary card `Activity: 3/3` completion
-  if (dailySet && dailySummary && dailySummary.total > 0 && dailySummary.completed >= dailySummary.total) {
-    dailySet.items = (dailySet.items || []).map((i) => ({ ...i, complete: true }));
-    dailySet.completed = dailySet.items.length > 0 ? dailySet.items.length : dailySummary.completed;
-  }
-
-  // Phase C: Keep earning (point-giving offers only)
-  const apiKeepEarning = extractApiKeepEarning(apiJson);
-  const domKeepEarning = findKeepEarningFromDom();
-  let keepEarning = null;
-  let keepSource = 'none';
-  if (domKeepEarning && apiKeepEarning) {
-    keepSource = 'api+dom';
-    const apiByTitle = new Map();
-    for (const aItem of apiKeepEarning.items || []) {
-      if (aItem.title) apiByTitle.set(aItem.title.toLowerCase(), aItem);
-    }
-    const mergedItems = domKeepEarning.items.map((dItem) => {
-      const matched = dItem.title ? apiByTitle.get(dItem.title.toLowerCase()) : null;
-      return {
-        ...dItem,
-        destinationUrl: dItem.destinationUrl || (matched && matched.destinationUrl) || '',
-        complete: Boolean(dItem.complete || (matched && matched.complete)),
-      };
-    });
-    keepEarning = {
-      totalPoints: domKeepEarning.totalPoints || mergedItems.reduce((a, i) => a + (i.points || 0), 0),
-      earnedPoints: domKeepEarning.earnedPoints || mergedItems.reduce((a, i) => a + (i.complete ? (i.points || 0) : 0), 0),
-      total: mergedItems.length,
-      completed: mergedItems.filter((i) => i.complete).length,
-      items: mergedItems,
-    };
-  } else if (domKeepEarning) {
-    keepSource = 'dom';
-    keepEarning = domKeepEarning;
-  } else if (apiKeepEarning) {
-    keepSource = 'api';
-    keepEarning = apiKeepEarning;
-  }
-
-  // Phase D: Visual Search Streak
-  const visualSearch = findVisualSearchFromDom();
 
   const diag = {
     desktopSource,
@@ -1704,7 +1284,6 @@ async function extractRewardsFromEarnPage() {
       ...diag,
       path: location.pathname,
       textLen: (document.body ? document.body.innerText : '').trim().length,
-      hasApi: Boolean(apiJson),
     },
   };
 }
