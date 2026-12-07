@@ -13,6 +13,8 @@ const REWARDS_USERINFO_URL = 'https://rewards.bing.com/api/getuserinfo?type=1';
 const REWARDS_FETCH_TIMEOUT_MS = 10000;
 const LAST_REWARDS_KEY = 'lastRewardsStatus';
 const MAX_AUTO_TOPUP_ROUNDS = 3;
+const DAILY_TASK_SETTLE_MS = 2500;
+const MAX_DAILY_SET_ITEMS = 5;
 const SESSION_STATE_KEY = 'sessionState';
 const TRENDING_CACHE_KEY = 'trendingTopicsCache';
 const TRENDING_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
@@ -59,6 +61,8 @@ let isRunning = false;
 let stopRequested = false;
 let openedTabs = 0;
 let totalTabs = 0;
+let sessionPhase = '';
+let sessionPhaseLabel = '';
 let activeTabId = null;
 let tabClosedMidSession = false;
 let badgeClearTimer = null;
@@ -301,6 +305,8 @@ function sendStatus() {
       isRunning,
       openedTabs,
       totalTabs,
+      phase: sessionPhase,
+      phaseLabel: sessionPhaseLabel,
     });
     if (maybePromise && typeof maybePromise.catch === 'function') {
       maybePromise.catch(() => {});
@@ -318,6 +324,8 @@ async function persistSessionState() {
         isRunning,
         openedTabs,
         totalTabs,
+        phase: sessionPhase,
+        phaseLabel: sessionPhaseLabel,
         tabId: activeTabId,
       },
     });
@@ -345,6 +353,8 @@ function reconcileSessionState() {
         stopRequested = false;
         openedTabs = 0;
         totalTabs = 0;
+        sessionPhase = '';
+        sessionPhaseLabel = '';
         activeTabId = null;
         tabClosedMidSession = false;
         await chrome.storage.session.set({
@@ -352,6 +362,8 @@ function reconcileSessionState() {
             isRunning: false,
             openedTabs: 0,
             totalTabs: 0,
+            phase: '',
+            phaseLabel: '',
             tabId: null,
           },
         });
@@ -386,6 +398,8 @@ async function resetState() {
   stopRequested = false;
   openedTabs = 0;
   totalTabs = 0;
+  sessionPhase = '';
+  sessionPhaseLabel = '';
   activeTabId = null;
   tabClosedMidSession = false;
   activeAbortController = null;
@@ -425,10 +439,159 @@ async function ensureDefaultCustomTopicsSeeded() {
 }
 
 /**
+ * Sanitizes a Daily Set destination URL, restricting it to HTTPS on bing.com / *.bing.com.
+ * @param {unknown} rawUrl - Raw URL or relative path from Rewards page/API.
+ * @returns {string} Sanitized HTTPS URL or empty string if disallowed.
+ */
+function sanitizeDailySetUrl(rawUrl) {
+  const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!str) return '';
+  try {
+    const parsed = new URL(str, 'https://rewards.bing.com');
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'bing.com' || host.endsWith('.bing.com')) {
+      return parsed.href;
+    }
+    return '';
+  } catch (_e) {
+    return '';
+  }
+}
+
+/**
+ * Normalizes extracted Daily Set Streak data into a clean, bounded structure.
+ * @param {unknown} rawDailySet - Raw dailySet object from DOM/API extraction.
+ * @returns {{ total: number, completed: number, remaining: number, items: Array<object> } | null}
+ */
+function normalizeDailySet(rawDailySet) {
+  if (!rawDailySet || typeof rawDailySet !== 'object') return null;
+
+  const rawItems = Array.isArray(rawDailySet.items) ? rawDailySet.items : [];
+  const items = [];
+  const seenKeys = new Set();
+
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== 'object') continue;
+    const title = typeof entry.title === 'string' ? entry.title.trim() : '';
+    const description = typeof entry.description === 'string' ? entry.description.trim() : '';
+    const destinationUrl = sanitizeDailySetUrl(entry.destinationUrl);
+    if (!title && !destinationUrl) continue;
+
+    const dedupeKey = `${title.toLowerCase()}||${destinationUrl.toLowerCase()}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const points = typeof entry.points === 'number' && Number.isFinite(entry.points) && entry.points > 0
+      ? Math.floor(entry.points)
+      : null;
+
+    items.push({
+      title: title || 'Daily Set activity',
+      description,
+      destinationUrl,
+      complete: Boolean(entry.complete),
+      points,
+      promotionType: typeof entry.promotionType === 'string' ? entry.promotionType.trim() : '',
+    });
+
+    if (items.length >= MAX_DAILY_SET_ITEMS) break;
+  }
+
+  const rawTotal = typeof rawDailySet.total === 'number' && Number.isFinite(rawDailySet.total)
+    ? Math.max(0, Math.floor(rawDailySet.total))
+    : 0;
+  const rawCompleted = typeof rawDailySet.completed === 'number' && Number.isFinite(rawDailySet.completed)
+    ? Math.max(0, Math.floor(rawDailySet.completed))
+    : 0;
+
+  const total = items.length > 0 ? items.length : rawTotal;
+  const completed = items.length > 0
+    ? items.filter((item) => item.complete).length
+    : Math.min(total, rawCompleted);
+  const remaining = Math.max(0, total - completed);
+
+  if (total === 0 && items.length === 0) return null;
+  return { total, completed, remaining, items };
+}
+
+/**
+ * Extracts today's Daily Set promotions from a getuserinfo dashboard payload.
+ * @param {object} dashboard - `data.dashboard` from getuserinfo.
+ * @returns {object|null}
+ */
+function extractDailySetFromDashboardApi(dashboard) {
+  const promos = dashboard && dashboard.dailySetPromotions;
+  if (!promos || typeof promos !== 'object') return null;
+
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  const umm = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const udd = String(now.getUTCDate()).padStart(2, '0');
+  const uyyyy = now.getUTCFullYear();
+
+  const candidateKeys = [
+    `${mm}/${dd}/${yyyy}`,
+    `${now.getMonth() + 1}/${now.getDate()}/${yyyy}`,
+    `${umm}/${udd}/${uyyyy}`,
+  ];
+
+  let list = null;
+  for (const k of candidateKeys) {
+    if (Array.isArray(promos[k]) && promos[k].length > 0) {
+      list = promos[k];
+      break;
+    }
+  }
+
+  if (!list) {
+    const todayMid = new Date(yyyy, now.getMonth(), now.getDate()).getTime();
+    let bestDiff = Infinity;
+    for (const k of Object.keys(promos)) {
+      const m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (!m || !Array.isArray(promos[k]) || promos[k].length === 0) continue;
+      const dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
+      const diff = Math.abs(dTime - todayMid);
+      if (diff <= 24 * 60 * 60 * 1000 && diff < bestDiff) {
+        bestDiff = diff;
+        list = promos[k];
+      }
+    }
+  }
+
+  if (!Array.isArray(list) || list.length === 0) return null;
+
+  const items = list.map((item) => {
+    const attrs = (item && item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
+    const maxPts = typeof item?.pointProgressMax === 'number'
+      ? item.pointProgressMax
+      : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null);
+    const progPts = typeof item?.pointProgress === 'number' ? item.pointProgress : 0;
+    const isDone = Boolean(
+      item?.complete ||
+      String(attrs.complete || '').toLowerCase() === 'true' ||
+      (typeof maxPts === 'number' && maxPts > 0 && progPts >= maxPts)
+    );
+    return {
+      title: String(item?.title || attrs.title || '').trim(),
+      description: String(item?.description || attrs.description || '').trim(),
+      destinationUrl: String(item?.destinationUrl || attrs.destination || '').trim(),
+      complete: isDone,
+      points: maxPts,
+      promotionType: String(item?.promotionType || attrs.type || '').trim(),
+    };
+  });
+
+  return normalizeDailySet({ items });
+}
+
+/**
  * Normalizes Desktop search progress values and computes remaining search count.
  * @param {number} pointProgress - Current Desktop search points earned today.
  * @param {number} pointProgressMax - Daily Desktop search point cap.
- * @param {object} [extra] - Optional metadata (`pointsPerSearch`, `todayPoints`, `availablePoints`).
+ * @param {object} [extra] - Optional metadata (`pointsPerSearch`, `todayPoints`, `availablePoints`, `dailySet`).
  * @returns {object} Normalized status payload.
  */
 function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
@@ -464,6 +627,7 @@ function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
     pointsPerSearch,
     todayPoints: typeof extra.todayPoints === 'number' && Number.isFinite(extra.todayPoints) ? extra.todayPoints : null,
     availablePoints: typeof extra.availablePoints === 'number' && Number.isFinite(extra.availablePoints) ? extra.availablePoints : null,
+    dailySet: normalizeDailySet(extra.dailySet),
     checkedAt: Date.now(),
   };
 }
@@ -474,7 +638,8 @@ function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
  * @returns {object} Normalized status object.
  */
 function parseRewardsDesktopStatus(data) {
-  const userStatus = (data && data.dashboard && data.dashboard.userStatus) || (data && data.userStatus);
+  const dashboard = data && data.dashboard;
+  const userStatus = (dashboard && dashboard.userStatus) || (data && data.userStatus);
   const pcSearch = userStatus && userStatus.counters && userStatus.counters.pcSearch;
   if (!userStatus || !Array.isArray(pcSearch) || pcSearch.length === 0) {
     return {
@@ -513,12 +678,14 @@ function parseRewardsDesktopStatus(data) {
   return buildRewardsStatus(pointProgress, pointProgressMax, {
     pointsPerSearch: detectedPointsPerSearch,
     availablePoints: userStatus.availablePoints,
+    dailySet: extractDailySetFromDashboardApi(dashboard),
   });
 }
 
 /**
  * Self-contained DOM extractor injected into `https://rewards.bing.com/earn`.
- * Opens "Points breakdown" if needed and reads `Desktop Bing search` progress (e.g. `57/90`).
+ * Opens "Points breakdown" if needed for `Desktop Bing search` and inspects
+ * `Daily Set Streak` (3 daily activities) via same-origin API + DOM drawer fallback.
  * @returns {Promise<object>}
  */
 async function extractRewardsFromEarnPage() {
@@ -533,6 +700,106 @@ async function extractRewardsFromEarnPage() {
     if (txt.length > 40) break;
     await sleepLocal(250);
   }
+
+  let cachedApiJson = null;
+  let apiFetched = false;
+  const fetchDashboardJson = async () => {
+    if (apiFetched) return cachedApiJson;
+    apiFetched = true;
+    try {
+      const apiRes = await fetch('/api/getuserinfo?type=1', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      if (apiRes.ok) {
+        cachedApiJson = await apiRes.json();
+      }
+    } catch (_e) {
+      cachedApiJson = null;
+    }
+    return cachedApiJson;
+  };
+
+  const extractApiDailySet = (json) => {
+    const promos = json && json.dashboard && json.dashboard.dailySetPromotions;
+    if (!promos || typeof promos !== 'object') return null;
+
+    const now = new Date();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const umm = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const udd = String(now.getUTCDate()).padStart(2, '0');
+    const uyyyy = now.getUTCFullYear();
+    const candidateKeys = [
+      `${mm}/${dd}/${yyyy}`,
+      `${now.getMonth() + 1}/${now.getDate()}/${yyyy}`,
+      `${umm}/${udd}/${uyyyy}`,
+    ];
+
+    let list = null;
+    for (const k of candidateKeys) {
+      if (Array.isArray(promos[k]) && promos[k].length > 0) {
+        list = promos[k];
+        break;
+      }
+    }
+
+    if (!list) {
+      const todayMid = new Date(yyyy, now.getMonth(), now.getDate()).getTime();
+      let bestDiff = Infinity;
+      for (const k of Object.keys(promos)) {
+        const m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (!m || !Array.isArray(promos[k]) || promos[k].length === 0) continue;
+        const dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
+        const diff = Math.abs(dTime - todayMid);
+        if (diff <= 24 * 60 * 60 * 1000 && diff < bestDiff) {
+          bestDiff = diff;
+          list = promos[k];
+        }
+      }
+    }
+
+    if (!Array.isArray(list) || list.length === 0) return null;
+
+    const items = list.map((item) => {
+      const attrs = (item && item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
+      const maxPts = typeof item?.pointProgressMax === 'number'
+        ? item.pointProgressMax
+        : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null);
+      const progPts = typeof item?.pointProgress === 'number' ? item.pointProgress : 0;
+      const isDone = Boolean(
+        item?.complete ||
+        String(attrs.complete || '').toLowerCase() === 'true' ||
+        (typeof maxPts === 'number' && maxPts > 0 && progPts >= maxPts)
+      );
+      return {
+        title: String(item?.title || attrs.title || '').trim(),
+        description: String(item?.description || attrs.description || '').trim(),
+        destinationUrl: String(item?.destinationUrl || attrs.destination || '').trim(),
+        complete: isDone,
+        points: maxPts,
+        promotionType: String(item?.promotionType || attrs.type || '').trim(),
+      };
+    });
+
+    const completed = items.filter((i) => i.complete).length;
+    return { total: items.length, completed, items };
+  };
+
+  const closeOpenDialog = async () => {
+    const closeBtn = document.querySelector(
+      '[role="dialog"] button[aria-label*="close" i], [role="dialog"] button[aria-label*="đóng" i], [aria-modal="true"] button[aria-label*="close" i]'
+    );
+    if (closeBtn && typeof closeBtn.click === 'function') {
+      closeBtn.click();
+      await sleepLocal(250);
+    } else {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+      await sleepLocal(200);
+    }
+  };
 
   const findDesktopNumbers = () => {
     const labelRegex = /^(?:desktop\s+bing\s+search|pc\s+search|tìm\s+kiếm\s+(?:bing\s+)?trên\s+(?:máy\s+tính|pc))$/i;
@@ -587,6 +854,103 @@ async function extractRewardsFromEarnPage() {
     return null;
   };
 
+  const findDailySetFromDom = () => {
+    const parseScope = (scopeEl) => {
+      if (!scopeEl) return null;
+      const scopeText = (scopeEl.innerText || '').trim();
+      if (!scopeText) return null;
+
+      const ratioMatch = scopeText.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+      const isDailyHeader = /daily\s*set\s*streak|complete\s+all\s+3\s+activities|chuỗi\s*bộ\s*hàng\s*ngày/i.test(scopeText);
+      if (!ratioMatch && !isDailyHeader) return null;
+
+      const totalCount = ratioMatch ? Number(ratioMatch[2]) : 0;
+      const completedCount = ratioMatch ? Number(ratioMatch[1]) : 0;
+
+      const candidates = Array.from(
+        scopeEl.querySelectorAll('a[href], [role="button"], button, article, section, div')
+      );
+      const items = [];
+      const seenTitles = new Set();
+
+      for (const el of candidates) {
+        const text = (el.innerText || '').trim();
+        if (!text || text.length < 10 || text.length > 260) continue;
+        if (/daily\s*set\s*streak|resets\s+in|complete\s+all\s+3\s+activities|activity\s*:\s*\d+\s*\/\s*\d+/i.test(text)) {
+          continue;
+        }
+
+        const lines = text
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length === 0) continue;
+
+        const hasCardSignal =
+          /\b(?:completed|đã hoàn thành|hoàn tất)\b/i.test(text) ||
+          /^\+?\s*\d{1,3}$/.test(lines[lines.length - 1]) ||
+          Boolean(el.tagName === 'A' || el.querySelector('a[href]'));
+        if (!hasCardSignal) continue;
+
+        const filteredLines = lines.filter(
+          (l) => !/^(?:completed|đã hoàn thành|hoàn tất|[✓✔]?\s*\d{1,3})$/i.test(l)
+        );
+        if (filteredLines.length === 0) continue;
+
+        const title = filteredLines[0];
+        if (!title || title.length < 3 || seenTitles.has(title.toLowerCase())) continue;
+
+        const description = filteredLines.length > 1 ? filteredLines[1] : '';
+        const anchor = el.tagName === 'A' ? el : el.querySelector('a[href]');
+        const href = anchor && anchor.getAttribute('href') ? anchor.href : '';
+        const pointsMatch = text.match(/(?:^|\n|\s)[✓✔+]?\s*(\d{1,3})(?:\s*(?:pts?|points?|điểm))?(?:\n|$|\s+Completed)/i);
+        const points = pointsMatch ? Number(pointsMatch[1]) : null;
+        const complete = /\bcompleted\b|đã hoàn thành|hoàn tất/i.test(text);
+
+        seenTitles.add(title.toLowerCase());
+        items.push({
+          title,
+          description,
+          destinationUrl: href,
+          complete,
+          points,
+          promotionType: 'dom_card',
+        });
+        if (items.length >= 5) break;
+      }
+
+      if (items.length === 0 && totalCount === 0) return null;
+      return {
+        total: items.length > 0 ? items.length : totalCount,
+        completed: items.length > 0 ? items.filter((i) => i.complete).length : completedCount,
+        items,
+      };
+    };
+
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'));
+    for (const dlg of dialogs) {
+      const parsed = parseScope(dlg);
+      if (parsed) return parsed;
+    }
+
+    const headings = Array.from(document.querySelectorAll('h1, h2, h3, div, span, p')).filter((el) => {
+      if (el.children.length > 3) return false;
+      const t = (el.textContent || '').trim();
+      return /^(?:daily\s*set\s*streak|chuỗi\s*bộ\s*hàng\s*ngày)$/i.test(t);
+    });
+    for (const h of headings) {
+      let cur = h.parentElement;
+      for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
+        const parsed = parseScope(cur);
+        if (parsed && parsed.items.length > 0) return parsed;
+        cur = cur.parentElement;
+      }
+    }
+
+    return parseScope(document.body);
+  };
+
+  let openedBreakdownDrawer = false;
   let extracted = findDesktopNumbers();
   if (!extracted) {
     const breakdownRegex = /points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i;
@@ -597,6 +961,7 @@ async function extractRewardsFromEarnPage() {
     });
 
     if (trigger && typeof trigger.click === 'function') {
+      openedBreakdownDrawer = true;
       trigger.click();
       const deadlineDrawer = Date.now() + 5000;
       while (Date.now() < deadlineDrawer) {
@@ -607,39 +972,75 @@ async function extractRewardsFromEarnPage() {
     }
   }
 
-  if (extracted) {
-    return extracted;
+  if (openedBreakdownDrawer) {
+    await closeOpenDialog();
   }
 
-  try {
-    const apiRes = await fetch('/api/getuserinfo?type=1', {
-      method: 'GET',
-      credentials: 'same-origin',
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  const apiJson = await fetchDashboardJson();
+  const apiDailySet = extractApiDailySet(apiJson);
+
+  let domDailySet = findDailySetFromDom();
+  if (!domDailySet || domDailySet.items.length === 0) {
+    const dailyTriggerRegex = /daily\s*set(?:\s*streak)?|chuỗi\s*bộ\s*hàng\s*ngày|bộ\s*hàng\s*ngày/i;
+    const targets = Array.from(document.querySelectorAll('button, a, [role="button"], div, span'));
+    const dailyTrigger = targets.find((el) => {
+      const txt = (el.textContent || '').trim();
+      return txt.length > 0 && txt.length < 80 && dailyTriggerRegex.test(txt);
     });
-    if (apiRes.ok) {
-      const json = await apiRes.json();
-      const uStatus = (json && json.dashboard && json.dashboard.userStatus) || (json && json.userStatus);
-      const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
-      if (Array.isArray(pc) && pc.length > 0) {
-        let p = 0;
-        let m = 0;
-        for (const item of pc) {
-          if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
-          if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
-        }
-        if (m > 0) {
-          return {
-            ok: true,
-            pointProgress: p,
-            pointProgressMax: m,
-            todayPoints: null,
-          };
-        }
+    if (dailyTrigger && typeof dailyTrigger.click === 'function') {
+      dailyTrigger.click();
+      const deadlineDaily = Date.now() + 4000;
+      while (Date.now() < deadlineDaily) {
+        await sleepLocal(250);
+        domDailySet = findDailySetFromDom();
+        if (domDailySet && domDailySet.items.length > 0) break;
       }
+      await closeOpenDialog();
     }
-  } catch (_e) {
-    // Ignore API fallback errors
+  }
+
+  let dailySet = apiDailySet;
+  if (dailySet && domDailySet) {
+    const domAllDone = domDailySet.total > 0 && domDailySet.completed >= domDailySet.total;
+    const domByTitle = new Map();
+    for (const dItem of domDailySet.items || []) {
+      if (dItem.title) domByTitle.set(dItem.title.toLowerCase(), dItem);
+    }
+    dailySet.items = dailySet.items.map((aItem) => {
+      const matched = aItem.title ? domByTitle.get(aItem.title.toLowerCase()) : null;
+      return {
+        ...aItem,
+        complete: Boolean(aItem.complete || domAllDone || (matched && matched.complete)),
+        destinationUrl: aItem.destinationUrl || (matched && matched.destinationUrl) || '',
+      };
+    });
+    dailySet.completed = dailySet.items.filter((i) => i.complete).length;
+  } else if (!dailySet && domDailySet) {
+    dailySet = domDailySet;
+  }
+
+  if (extracted) {
+    return { ...extracted, dailySet };
+  }
+
+  const uStatus = (apiJson && apiJson.dashboard && apiJson.dashboard.userStatus) || (apiJson && apiJson.userStatus);
+  const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
+  if (Array.isArray(pc) && pc.length > 0) {
+    let p = 0;
+    let m = 0;
+    for (const item of pc) {
+      if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
+      if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
+    }
+    if (m > 0) {
+      return {
+        ok: true,
+        pointProgress: p,
+        pointProgressMax: m,
+        todayPoints: null,
+        dailySet,
+      };
+    }
   }
 
   return { ok: false, reason: 'not_logged_in', error: 'Chưa đăng nhập Microsoft Rewards.' };
@@ -700,6 +1101,7 @@ async function scrapeRewardsDesktopFromTab(tabId, signal) {
 
     const normalized = buildRewardsStatus(raw.pointProgress, raw.pointProgressMax, {
       todayPoints: raw.todayPoints,
+      dailySet: raw.dailySet,
     });
     await saveLastRewardsStatus(normalized);
     return normalized;
@@ -1017,6 +1419,7 @@ async function getSettings() {
     tabsToOpen: 1,
     delayMode: 'random',
     fixedDelaySeconds: 5,
+    prioritizeDailySet: true,
     runInBackground: true,
     autoCloseTab: true,
     useTrendingTopics: true,
@@ -1038,6 +1441,9 @@ async function getSettings() {
   const fixedDelaySeconds = isValidInt(raw.fixedDelaySeconds, MIN_FIXED_DELAY, MAX_FIXED_DELAY)
     ? raw.fixedDelaySeconds
     : defaults.fixedDelaySeconds;
+  const prioritizeDailySet = typeof raw.prioritizeDailySet === 'boolean'
+    ? raw.prioritizeDailySet
+    : defaults.prioritizeDailySet;
   const runInBackground = typeof raw.runInBackground === 'boolean'
     ? raw.runInBackground
     : defaults.runInBackground;
@@ -1063,6 +1469,7 @@ async function getSettings() {
     tabsToOpen,
     delayMode,
     fixedDelaySeconds,
+    prioritizeDailySet,
     runInBackground,
     autoCloseTab,
     useTrendingTopics,
@@ -1221,6 +1628,8 @@ async function navigateSearchBatch({
       openedTabs++;
       prevTopic = topic;
       executedTopics.push(topic);
+      sessionPhase = 'searching';
+      sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs})`;
 
       await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
       await persistSessionState();
@@ -1332,7 +1741,87 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
 }
 
 /**
- * Auto-completes Desktop searches in a single tab by inspecting `rewards.bing.com/earn` DOM
+ * Executes uncompleted Daily Set Streak tasks sequentially on the single active tab
+ * before free Bing searches begin.
+ * @param {object} params
+ * @returns {Promise<{ completedCount: number, stopped: boolean }>}
+ */
+async function runDailySetTasksOnTab({
+  tabId,
+  pendingItems,
+  settings,
+  executedTopics,
+  signal,
+  plannedTotalCount,
+}) {
+  let completedCount = 0;
+  const items = Array.isArray(pendingItems) ? pendingItems : [];
+  if (items.length === 0) {
+    return { completedCount: 0, stopped: false };
+  }
+
+  for (let idx = 0; idx < items.length; idx++) {
+    if (stopRequested || tabClosedMidSession) {
+      return { completedCount, stopped: true };
+    }
+
+    const item = items[idx];
+    const title = (item && item.title) ? String(item.title).trim() : 'Daily Set task';
+    const desc = (item && item.description) ? String(item.description).trim() : '';
+
+    let targetUrl = sanitizeDailySetUrl(item && item.destinationUrl);
+    if (!targetUrl) {
+      const query = title.length < 6 && desc ? `${title} ${desc}` : title;
+      targetUrl = buildBingUrl(query || 'Microsoft Rewards Daily Set');
+    }
+
+    const shortTitle = title.length > 32 ? `${title.slice(0, 32)}…` : title;
+    sessionPhase = 'daily_set';
+    sessionPhaseLabel = `Daily Set (${idx + 1}/${items.length}): ${shortTitle}`;
+    if (typeof plannedTotalCount === 'number' && plannedTotalCount > 0) {
+      totalTabs = Math.max(totalTabs, plannedTotalCount);
+    }
+
+    await chrome.action.setBadgeText({ text: `D${idx + 1}/${items.length}` }).catch(() => {});
+    await persistSessionState();
+    sendStatus();
+
+    const loadWaiter = createTabLoadWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+    try {
+      await chrome.tabs.update(tabId, { url: targetUrl });
+    } catch (error) {
+      loadWaiter.cancel();
+      console.warn('Failed to navigate Daily Set task (tab may have been closed):', error);
+      tabClosedMidSession = true;
+      activeTabId = null;
+      return { completedCount, stopped: true };
+    }
+
+    await loadWaiter.promise;
+    if (stopRequested || tabClosedMidSession) {
+      return { completedCount, stopped: true };
+    }
+
+    openedTabs++;
+    completedCount++;
+    executedTopics.push(`[Daily] ${title}`);
+    await persistSessionState();
+    sendStatus();
+
+    const settleMs = settings.delayMode === 'immediate'
+      ? DAILY_TASK_SETTLE_MS
+      : settings.delayMode === 'fixed'
+        ? Math.max(2000, settings.fixedDelaySeconds * 1000)
+        : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
+    await abortableSleep(settleMs, signal);
+  }
+
+  return { completedCount, stopped: stopRequested || tabClosedMidSession };
+}
+
+/**
+ * Auto-completes pending Daily Set Streak tasks first (when `prioritizeDailySet` is enabled),
+ * then completes Desktop searches in a single tab by inspecting `rewards.bing.com/earn` DOM
  * ("Points breakdown" -> "Desktop Bing search"), running remaining searches, and verifying completion.
  */
 async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, signal) {
@@ -1365,6 +1854,8 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
   let rotated = false;
   let keepTabOpenForLogin = false;
   let previousPointProgress = -1;
+  let hasRunFreeSearchBatch = false;
+  const attemptedDailyKeys = new Set();
   let localSeen = normalizeSeenTopics(seenTopicsInput);
   let pendingLoadWaiter = null;
 
@@ -1382,7 +1873,12 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         }
       }
 
-      const rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+      sessionPhase = 'checking';
+      sessionPhaseLabel = 'Đang kiểm tra Rewards & Daily Set...';
+      await persistSessionState();
+      sendStatus();
+
+      let rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
       if (stopRequested || tabClosedMidSession) break;
 
       if (!rewards.ok) {
@@ -1399,11 +1895,63 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         break;
       }
 
+      // Phase 1: Prioritize uncompleted Daily Set Streak tasks first
+      if (
+        settings.prioritizeDailySet &&
+        rewards.dailySet &&
+        Array.isArray(rewards.dailySet.items) &&
+        rewards.dailySet.items.length > 0
+      ) {
+        const pendingDaily = rewards.dailySet.items.filter((item) => {
+          if (!item || item.complete) return false;
+          const key = (item.destinationUrl || item.title || '').toLowerCase();
+          return Boolean(key) && !attemptedDailyKeys.has(key);
+        });
+
+        if (pendingDaily.length > 0) {
+          for (const item of pendingDaily) {
+            const key = (item.destinationUrl || item.title || '').toLowerCase();
+            if (key) attemptedDailyKeys.add(key);
+          }
+
+          const plannedTotal = executedTopics.length + pendingDaily.length + Math.max(0, rewards.remainingSearches);
+          const dailyRes = await runDailySetTasksOnTab({
+            tabId,
+            pendingItems: pendingDaily,
+            settings,
+            executedTopics,
+            signal,
+            plannedTotalCount: plannedTotal,
+          });
+          if (dailyRes.stopped || stopRequested || tabClosedMidSession) {
+            break;
+          }
+
+          // Re-check Rewards page to reflect Daily Set completion and latest Desktop remaining count
+          sessionPhase = 'checking';
+          sessionPhaseLabel = 'Đang xác nhận lại Daily Set & Desktop...';
+          await persistSessionState();
+          sendStatus();
+          try {
+            await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
+          } catch (_reNavErr) {
+            tabClosedMidSession = true;
+            activeTabId = null;
+            break;
+          }
+          rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+          if (stopRequested || tabClosedMidSession || !rewards.ok) {
+            break;
+          }
+        }
+      }
+
+      // Phase 2: Free Bing searches until Desktop quota is satisfied
       if (rewards.isCompleted || rewards.remainingSearches <= 0) {
         break;
       }
 
-      if (round > 0 && rewards.pointProgress <= previousPointProgress) {
+      if (hasRunFreeSearchBatch && rewards.pointProgress <= previousPointProgress) {
         // Points did not advance (e.g. Bing search cooldown); avoid looping
         break;
       }
@@ -1423,11 +1971,14 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         if (t) localSeen[t] = now;
       }
 
+      sessionPhase = 'searching';
+      sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${executedTopics.length + batch.length})`;
       totalTabs = executedTopics.length + batch.length;
       await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
       await persistSessionState();
       sendStatus();
 
+      hasRunFreeSearchBatch = true;
       const batchRes = await navigateSearchBatch({
         tabId,
         topicsBatch: batch,
@@ -1473,6 +2024,119 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
   }
 
   return { rotated };
+}
+
+/**
+ * Manual mode runner when `prioritizeDailySet` is enabled: opens 1 tab to `rewards.bing.com/earn`,
+ * completes any uncompleted Daily Set Streak tasks first (if signed in), then runs all manual free searches
+ * sequentially on that same tab.
+ */
+async function runManualWithDailySetFirst(selectedTopics, settings, executedTopics, signal) {
+  if (stopRequested || tabClosedMidSession || selectedTopics.length === 0) {
+    return;
+  }
+
+  let createdTab;
+  try {
+    createdTab = await chrome.tabs.create({ url: REWARDS_EARN_URL, active: !settings.runInBackground });
+  } catch (error) {
+    console.error('Could not create Rewards tab for manual run:', error);
+    return;
+  }
+
+  if (!createdTab || typeof createdTab.id !== 'number') {
+    return;
+  }
+
+  const tabId = createdTab.id;
+  activeTabId = tabId;
+
+  const onTabRemoved = (closedTabId) => {
+    if (closedTabId === tabId) {
+      tabClosedMidSession = true;
+      activeTabId = null;
+      if (activeAbortController) {
+        activeAbortController.abort('tab_closed');
+      }
+    }
+  };
+  chrome.tabs.onRemoved.addListener(onTabRemoved);
+
+  let pendingLoadWaiter = null;
+  try {
+    sessionPhase = 'checking';
+    sessionPhaseLabel = 'Đang kiểm tra Daily Set...';
+    totalTabs = selectedTopics.length;
+    await chrome.action.setBadgeText({ text: '...' }).catch(() => {});
+    await persistSessionState();
+    sendStatus();
+
+    const rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+    if (stopRequested || tabClosedMidSession) return;
+
+    if (rewards.ok && rewards.dailySet && Array.isArray(rewards.dailySet.items)) {
+      const pendingDaily = rewards.dailySet.items.filter((item) => item && !item.complete);
+      if (pendingDaily.length > 0) {
+        totalTabs = pendingDaily.length + selectedTopics.length;
+        const dailyRes = await runDailySetTasksOnTab({
+          tabId,
+          pendingItems: pendingDaily,
+          settings,
+          executedTopics,
+          signal,
+          plannedTotalCount: totalTabs,
+        });
+        if (dailyRes.stopped || stopRequested || tabClosedMidSession) return;
+      }
+    }
+
+    sessionPhase = 'searching';
+    totalTabs = executedTopics.length + selectedTopics.length;
+    sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs})`;
+    await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
+    await persistSessionState();
+    sendStatus();
+
+    const batchRes = await navigateSearchBatch({
+      tabId,
+      topicsBatch: selectedTopics,
+      startIndex: 0,
+      initialTabStatus: 'complete',
+      previousTopic: '',
+      settings,
+      executedTopics,
+      signal,
+      waitFinalLoad: settings.autoCloseTab,
+    });
+    pendingLoadWaiter = batchRes.pendingLoadWaiter;
+
+    if (
+      settings.autoCloseTab &&
+      batchRes.completedBatch &&
+      !stopRequested &&
+      !tabClosedMidSession
+    ) {
+      if (pendingLoadWaiter) {
+        await pendingLoadWaiter.promise;
+        pendingLoadWaiter = null;
+      }
+      if (!stopRequested && !tabClosedMidSession) {
+        chrome.tabs.onRemoved.removeListener(onTabRemoved);
+        activeTabId = null;
+        try {
+          await chrome.tabs.remove(tabId);
+        } catch (_removeError) {
+          // Tab may already have been closed
+        }
+      }
+    }
+  } finally {
+    chrome.tabs.onRemoved.removeListener(onTabRemoved);
+    if (pendingLoadWaiter) {
+      pendingLoadWaiter.cancel();
+      pendingLoadWaiter = null;
+    }
+  }
 }
 
 /**
@@ -1544,16 +2208,28 @@ const openTabs = async (options = {}) => {
 
       totalTabs = selectedTopics.length;
       openedTabs = 0;
-      await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
-      await persistSessionState();
-      sendStatus();
 
-      await runSearchSession(
-        selectedTopics,
-        settings,
-        executedTopics,
-        activeAbortController.signal
-      );
+      if (settings.prioritizeDailySet) {
+        await runManualWithDailySetFirst(
+          selectedTopics,
+          settings,
+          executedTopics,
+          activeAbortController.signal
+        );
+      } else {
+        sessionPhase = 'searching';
+        sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs})`;
+        await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
+        await persistSessionState();
+        sendStatus();
+
+        await runSearchSession(
+          selectedTopics,
+          settings,
+          executedTopics,
+          activeAbortController.signal
+        );
+      }
     }
 
     console.log('Search session finished. Executed topics:', executedTopics);
@@ -1566,7 +2242,9 @@ const openTabs = async (options = {}) => {
         const seenMap = rotated ? Object.create(null) : normalizeSeenTopics(fresh.seenTopics);
         const now = Date.now();
         for (const t of executedTopics) {
-          if (t) seenMap[t] = now;
+          if (t && !t.startsWith('[Daily] ')) {
+            seenMap[t] = now;
+          }
         }
 
         const existingLogs = Array.isArray(fresh.runLogs) ? fresh.runLogs : [];
@@ -1611,8 +2289,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request.action === 'getStatus') {
     reconcileSessionState()
-      .then(() => sendResponse({ isRunning, openedTabs, totalTabs }))
-      .catch(() => sendResponse({ isRunning, openedTabs, totalTabs }));
+      .then(() => sendResponse({
+        isRunning,
+        openedTabs,
+        totalTabs,
+        phase: sessionPhase,
+        phaseLabel: sessionPhaseLabel,
+      }))
+      .catch(() => sendResponse({
+        isRunning,
+        openedTabs,
+        totalTabs,
+        phase: sessionPhase,
+        phaseLabel: sessionPhaseLabel,
+      }));
     return true;
   }
 

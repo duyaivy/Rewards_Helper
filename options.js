@@ -53,6 +53,7 @@ const UI = {
       delayModeRadios: document.querySelectorAll('input[name="delayMode"]'),
       fixedDelaySettingDiv: document.getElementById('fixedDelaySetting'),
       fixedDelaySecondsInput: document.getElementById('fixedDelaySeconds'),
+      prioritizeDailySetCheckbox: document.getElementById('prioritizeDailySet'),
       runInBackgroundCheckbox: document.getElementById('runInBackground'),
       autoCloseTabCheckbox: document.getElementById('autoCloseTab'),
       useTrendingTopicsCheckbox: document.getElementById('useTrendingTopics'),
@@ -141,6 +142,10 @@ const UI = {
 
     this.elements.fixedDelaySettingDiv.style.display = selectedMode === 'fixed' ? 'block' : 'none';
 
+    if (this.elements.prioritizeDailySetCheckbox) {
+      this.elements.prioritizeDailySetCheckbox.checked =
+        typeof settings.prioritizeDailySet === 'boolean' ? settings.prioritizeDailySet : true;
+    }
     if (this.elements.runInBackgroundCheckbox) {
       this.elements.runInBackgroundCheckbox.checked =
         typeof settings.runInBackground === 'boolean' ? settings.runInBackground : true;
@@ -231,6 +236,9 @@ const UI = {
     });
     const delayMode = ALLOWED_DELAY_MODES.includes(checkedValue) ? checkedValue : 'random';
     const fixedDelaySeconds = parseStrictPositiveInt(this.elements.fixedDelaySecondsInput.value);
+    const prioritizeDailySet = this.elements.prioritizeDailySetCheckbox
+      ? Boolean(this.elements.prioritizeDailySetCheckbox.checked)
+      : true;
     const runInBackground = this.elements.runInBackgroundCheckbox
       ? Boolean(this.elements.runInBackgroundCheckbox.checked)
       : true;
@@ -240,7 +248,7 @@ const UI = {
     const useTrendingTopics = this.elements.useTrendingTopicsCheckbox
       ? Boolean(this.elements.useTrendingTopicsCheckbox.checked)
       : true;
-    return { runMode, tabsToOpen, delayMode, fixedDelaySeconds, runInBackground, autoCloseTab, useTrendingTopics };
+    return { runMode, tabsToOpen, delayMode, fixedDelaySeconds, prioritizeDailySet, runInBackground, autoCloseTab, useTrendingTopics };
   },
 
   getCustomTopics() {
@@ -377,6 +385,7 @@ const App = {
         'tabsToOpen',
         'delayMode',
         'fixedDelaySeconds',
+        'prioritizeDailySet',
         'runInBackground',
         'autoCloseTab',
         'useTrendingTopics',
@@ -455,6 +464,7 @@ const App = {
       tabsToOpen,
       delayMode,
       fixedDelaySeconds,
+      prioritizeDailySet,
       runInBackground,
       autoCloseTab,
       useTrendingTopics,
@@ -469,7 +479,7 @@ const App = {
       return UI.showStatus('Số giây delay không hợp lệ (phải từ 1 đến 25 giây).', 4000, true);
     }
 
-    const payload = { runMode, delayMode, runInBackground, autoCloseTab, useTrendingTopics };
+    const payload = { runMode, delayMode, prioritizeDailySet, runInBackground, autoCloseTab, useTrendingTopics };
     if (Number.isInteger(tabsToOpen) && tabsToOpen >= MIN_TABS && tabsToOpen <= MAX_TABS) {
       payload.tabsToOpen = tabsToOpen;
     }

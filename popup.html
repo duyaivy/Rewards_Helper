@@ -179,6 +179,82 @@
       color: #C2410C;
       background: #FFF7ED;
       border: 1px solid #FED7AA;
+      white-space: nowrap;
+    }
+    .mini-badge.done {
+      color: #15803D;
+      background: #ECFDF5;
+      border-color: #BBF7D0;
+    }
+    .daily-set-sub {
+      font-size: 12px;
+      color: #6B6661;
+      line-height: 1.4;
+    }
+    .daily-set-list {
+      list-style: none;
+      margin: 8px 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .daily-set-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 9px;
+      background: #FAF7F2;
+      border: 1px solid #EAE4DA;
+      border-radius: 10px;
+      font-size: 12px;
+      color: #1A1A1A;
+    }
+    .daily-set-item.done {
+      background: #F4FBF6;
+      border-color: #DCFCE7;
+    }
+    .daily-set-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+    .daily-set-status {
+      width: 17px;
+      height: 17px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      flex-shrink: 0;
+      background: #FFF7ED;
+      color: #C2410C;
+      border: 1px solid #FED7AA;
+    }
+    .daily-set-item.done .daily-set-status {
+      background: #16A34A;
+      color: #FFFFFF;
+      border-color: #16A34A;
+    }
+    .daily-set-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+    .daily-set-pts {
+      font-size: 11px;
+      font-weight: 700;
+      color: #6B6661;
+      flex-shrink: 0;
+    }
+    .daily-set-item.done .daily-set-pts {
+      color: #15803D;
     }
     .icon-btn {
       background: #FAF7F2;
@@ -519,6 +595,21 @@
         <button id="openRewardsBtn" type="button" class="link-btn">Mở rewards.bing.com/earn để đăng nhập</button>
       </div>
 
+      <div class="card" id="dailySetBox">
+        <div class="rewards-header" style="margin-bottom: 6px;">
+          <div class="rewards-title-wrap">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2.5C12 2.5 17.5 7.2 17.5 13a5.5 5.5 0 1 1-11 0c0-2.6 1.2-4.9 2.6-6.7.2 1.7 1.2 2.6 2.1 2.9-.4-2.1.2-4.6.8-6.7Z" fill="#F97316"/>
+              <path d="M12 10.5c1.8 1.6 2.7 3.1 2.7 4.7a2.7 2.7 0 1 1-5.4 0c0-1.4.8-2.8 2.7-4.7Z" fill="#FEF3C7"/>
+            </svg>
+            <span class="rewards-title">Daily Set Streak</span>
+          </div>
+          <span id="dailySetBadge" class="mini-badge">-- / 3</span>
+        </div>
+        <div id="dailySetInfo" class="daily-set-sub">Ưu tiên hoàn thành 3 nhiệm vụ hằng ngày trước khi tìm kiếm tự do.</div>
+        <ul id="dailySetList" class="daily-set-list" style="display:none;"></ul>
+      </div>
+
       <div id="progressWrap" class="card" style="display:none;">
         <div class="progress-track">
           <div id="progressBar" class="progress-fill"></div>
@@ -567,6 +658,10 @@
         </div>
 
         <div class="field-group">
+          <label class="mini-check">
+            <input type="checkbox" id="popupPrioritizeDailySet" checked>
+            <span>Ưu tiên làm 3 nhiệm vụ Daily Set trước</span>
+          </label>
           <label class="mini-check">
             <input type="checkbox" id="popupUseTrendingTopics" checked>
             <span>Tự động lấy tin hot báo chí hôm nay</span>
