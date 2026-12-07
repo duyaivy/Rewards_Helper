@@ -54,6 +54,8 @@ const UI = {
       fixedDelaySettingDiv: document.getElementById('fixedDelaySetting'),
       fixedDelaySecondsInput: document.getElementById('fixedDelaySeconds'),
       prioritizeDailySetCheckbox: document.getElementById('prioritizeDailySet'),
+      autoKeepEarningCheckbox: document.getElementById('autoKeepEarning'),
+      autoVisualSearchCheckbox: document.getElementById('autoVisualSearch'),
       runInBackgroundCheckbox: document.getElementById('runInBackground'),
       autoCloseTabCheckbox: document.getElementById('autoCloseTab'),
       useTrendingTopicsCheckbox: document.getElementById('useTrendingTopics'),
@@ -145,6 +147,14 @@ const UI = {
     if (this.elements.prioritizeDailySetCheckbox) {
       this.elements.prioritizeDailySetCheckbox.checked =
         typeof settings.prioritizeDailySet === 'boolean' ? settings.prioritizeDailySet : true;
+    }
+    if (this.elements.autoKeepEarningCheckbox) {
+      this.elements.autoKeepEarningCheckbox.checked =
+        typeof settings.autoKeepEarning === 'boolean' ? settings.autoKeepEarning : true;
+    }
+    if (this.elements.autoVisualSearchCheckbox) {
+      this.elements.autoVisualSearchCheckbox.checked =
+        typeof settings.autoVisualSearch === 'boolean' ? settings.autoVisualSearch : true;
     }
     if (this.elements.runInBackgroundCheckbox) {
       this.elements.runInBackgroundCheckbox.checked =
@@ -239,6 +249,12 @@ const UI = {
     const prioritizeDailySet = this.elements.prioritizeDailySetCheckbox
       ? Boolean(this.elements.prioritizeDailySetCheckbox.checked)
       : true;
+    const autoKeepEarning = this.elements.autoKeepEarningCheckbox
+      ? Boolean(this.elements.autoKeepEarningCheckbox.checked)
+      : true;
+    const autoVisualSearch = this.elements.autoVisualSearchCheckbox
+      ? Boolean(this.elements.autoVisualSearchCheckbox.checked)
+      : true;
     const runInBackground = this.elements.runInBackgroundCheckbox
       ? Boolean(this.elements.runInBackgroundCheckbox.checked)
       : true;
@@ -248,7 +264,18 @@ const UI = {
     const useTrendingTopics = this.elements.useTrendingTopicsCheckbox
       ? Boolean(this.elements.useTrendingTopicsCheckbox.checked)
       : true;
-    return { runMode, tabsToOpen, delayMode, fixedDelaySeconds, prioritizeDailySet, runInBackground, autoCloseTab, useTrendingTopics };
+    return {
+      runMode,
+      tabsToOpen,
+      delayMode,
+      fixedDelaySeconds,
+      prioritizeDailySet,
+      autoKeepEarning,
+      autoVisualSearch,
+      runInBackground,
+      autoCloseTab,
+      useTrendingTopics,
+    };
   },
 
   getCustomTopics() {
@@ -386,6 +413,8 @@ const App = {
         'delayMode',
         'fixedDelaySeconds',
         'prioritizeDailySet',
+        'autoKeepEarning',
+        'autoVisualSearch',
         'runInBackground',
         'autoCloseTab',
         'useTrendingTopics',
@@ -465,6 +494,8 @@ const App = {
       delayMode,
       fixedDelaySeconds,
       prioritizeDailySet,
+      autoKeepEarning,
+      autoVisualSearch,
       runInBackground,
       autoCloseTab,
       useTrendingTopics,
@@ -479,7 +510,16 @@ const App = {
       return UI.showStatus('Số giây delay không hợp lệ (phải từ 1 đến 25 giây).', 4000, true);
     }
 
-    const payload = { runMode, delayMode, prioritizeDailySet, runInBackground, autoCloseTab, useTrendingTopics };
+    const payload = {
+      runMode,
+      delayMode,
+      prioritizeDailySet,
+      autoKeepEarning,
+      autoVisualSearch,
+      runInBackground,
+      autoCloseTab,
+      useTrendingTopics,
+    };
     if (Number.isInteger(tabsToOpen) && tabsToOpen >= MIN_TABS && tabsToOpen <= MAX_TABS) {
       payload.tabsToOpen = tabsToOpen;
     }

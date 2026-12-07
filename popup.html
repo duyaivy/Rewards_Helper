@@ -256,6 +256,41 @@
     .daily-set-item.done .daily-set-pts {
       color: #15803D;
     }
+    .bonus-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .bonus-pill-card {
+      background: #FFFFFF;
+      border: 1px solid #EAE4DA;
+      border-radius: 13px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      box-shadow: 0 2px 8px rgba(28, 25, 23, 0.03);
+    }
+    .bonus-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .bonus-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #1A1A1A;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bonus-sub {
+      font-size: 11px;
+      color: #6B6661;
+      line-height: 1.3;
+    }
     .icon-btn {
       background: #FAF7F2;
       color: #1A1A1A;
@@ -610,6 +645,23 @@
         <ul id="dailySetList" class="daily-set-list" style="display:none;"></ul>
       </div>
 
+      <div id="bonusTasksGrid" class="bonus-grid">
+        <div class="bonus-pill-card">
+          <div class="bonus-top">
+            <span class="bonus-title">Keep earning</span>
+            <span id="keepEarningBadge" class="mini-badge">--</span>
+          </div>
+          <div id="keepEarningInfo" class="bonus-sub">Ưu tiên các thẻ có điểm</div>
+        </div>
+        <div class="bonus-pill-card">
+          <div class="bonus-top">
+            <span class="bonus-title">Visual Search</span>
+            <span id="visualSearchBadge" class="mini-badge">--</span>
+          </div>
+          <div id="visualSearchInfo" class="bonus-sub">Ảnh từ báo RSS</div>
+        </div>
+      </div>
+
       <div id="progressWrap" class="card" style="display:none;">
         <div class="progress-track">
           <div id="progressBar" class="progress-fill"></div>
@@ -661,6 +713,14 @@
           <label class="mini-check">
             <input type="checkbox" id="popupPrioritizeDailySet" checked>
             <span>Ưu tiên làm 3 nhiệm vụ Daily Set trước</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="popupAutoKeepEarning" checked>
+            <span>Tự động làm mục Keep earning (có điểm)</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="popupAutoVisualSearch" checked>
+            <span>Tự động làm Visual Search (ảnh từ báo)</span>
           </label>
           <label class="mini-check">
             <input type="checkbox" id="popupUseTrendingTopics" checked>

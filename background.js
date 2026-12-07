@@ -16,6 +16,7 @@ const LAST_REWARDS_KEY = 'lastRewardsStatus';
 const MAX_AUTO_TOPUP_ROUNDS = 3;
 const DAILY_TASK_SETTLE_MS = 2500;
 const MAX_DAILY_SET_ITEMS = 5;
+const MAX_KEEP_EARNING_ITEMS = 12;
 const SESSION_STATE_KEY = 'sessionState';
 const TRENDING_CACHE_KEY = 'trendingTopicsCache';
 const TRENDING_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
@@ -105,6 +106,17 @@ function buildBingUrl(query, opts = {}) {
   params.push(`pc=${pc}`);
 
   return `https://www.bing.com/search?${params.join('&')}`;
+}
+
+/**
+ * Builds a Bing Visual Search URL from an HTTPS news image URL.
+ * @param {string} imageUrl - Validated HTTPS image URL.
+ * @returns {string} Bing Visual Search URL or empty string if invalid.
+ */
+function buildBingVisualSearchUrl(imageUrl) {
+  const safe = sanitizeNewsImageUrl(imageUrl);
+  if (!safe) return '';
+  return `https://www.bing.com/images/search?view=detailv2&iss=sbi&form=SBIVSP&sbisrc=UrlPaste&q=imgurl:${encodeURIComponent(safe)}`;
 }
 
 function isValidInt(value, min, max) {
@@ -613,10 +625,146 @@ function extractDailySetFromDashboardApi(dashboard) {
 }
 
 /**
+ * Normalizes extracted Keep earning offers (strictly keeping point-giving offers only).
+ * @param {unknown} rawKeepEarning - Raw keepEarning object from DOM/API extraction.
+ * @returns {object|null}
+ */
+function normalizeKeepEarning(rawKeepEarning) {
+  if (!rawKeepEarning || typeof rawKeepEarning !== 'object') return null;
+
+  const rawItems = Array.isArray(rawKeepEarning.items) ? rawKeepEarning.items : [];
+  const items = [];
+  const seenKeys = new Set();
+
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== 'object') continue;
+    const title = typeof entry.title === 'string' ? entry.title.trim() : '';
+    const description = typeof entry.description === 'string' ? entry.description.trim() : '';
+    const destinationUrl = sanitizeDailySetUrl(entry.destinationUrl);
+    const points = typeof entry.points === 'number' && Number.isFinite(entry.points) && entry.points > 0
+      ? Math.floor(entry.points)
+      : null;
+
+    // Exclude 0-point promotional cards (Bing Wallpaper, Referrals, EPL guide, etc.)
+    if (!points || (!title && !destinationUrl)) continue;
+
+    const dedupeKey = `${title.toLowerCase()}||${destinationUrl.toLowerCase()}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    items.push({
+      title: title || 'Keep earning activity',
+      description,
+      destinationUrl,
+      complete: Boolean(entry.complete),
+      points,
+      promotionType: typeof entry.promotionType === 'string' ? entry.promotionType.trim() : '',
+    });
+
+    if (items.length >= MAX_KEEP_EARNING_ITEMS) break;
+  }
+
+  const total = items.length > 0
+    ? items.length
+    : (typeof rawKeepEarning.total === 'number' && Number.isFinite(rawKeepEarning.total)
+      ? Math.max(0, Math.floor(rawKeepEarning.total))
+      : 0);
+  const completed = items.length > 0
+    ? items.filter((i) => i.complete).length
+    : (typeof rawKeepEarning.completed === 'number' && Number.isFinite(rawKeepEarning.completed)
+      ? Math.min(total, Math.max(0, Math.floor(rawKeepEarning.completed)))
+      : 0);
+  const totalPoints = items.length > 0
+    ? items.reduce((acc, i) => acc + (i.points || 0), 0)
+    : (typeof rawKeepEarning.totalPoints === 'number' && Number.isFinite(rawKeepEarning.totalPoints)
+      ? Math.max(0, Math.floor(rawKeepEarning.totalPoints))
+      : 0);
+  const earnedPoints = items.length > 0
+    ? items.reduce((acc, i) => acc + (i.complete ? (i.points || 0) : 0), 0)
+    : (typeof rawKeepEarning.earnedPoints === 'number' && Number.isFinite(rawKeepEarning.earnedPoints)
+      ? Math.min(totalPoints, Math.max(0, Math.floor(rawKeepEarning.earnedPoints)))
+      : 0);
+  const remaining = Math.max(0, total - completed);
+
+  if (total === 0 && totalPoints === 0 && items.length === 0) return null;
+  return { totalPoints, earnedPoints, total, completed, remaining, items };
+}
+
+/**
+ * Normalizes Visual Search Streak status.
+ * @param {unknown} rawVisualSearch - Raw visualSearch status.
+ * @returns {{ available: boolean, total: number, completed: number, remaining: number, destinationUrl: string }|null}
+ */
+function normalizeVisualSearch(rawVisualSearch) {
+  if (!rawVisualSearch || typeof rawVisualSearch !== 'object' || !rawVisualSearch.available) {
+    return null;
+  }
+  const total = typeof rawVisualSearch.total === 'number' && Number.isFinite(rawVisualSearch.total) && rawVisualSearch.total > 0
+    ? Math.floor(rawVisualSearch.total)
+    : 1;
+  const completed = typeof rawVisualSearch.completed === 'number' && Number.isFinite(rawVisualSearch.completed)
+    ? Math.min(total, Math.max(0, Math.floor(rawVisualSearch.completed)))
+    : 0;
+  return {
+    available: true,
+    total,
+    completed,
+    remaining: Math.max(0, total - completed),
+    destinationUrl: sanitizeDailySetUrl(rawVisualSearch.destinationUrl),
+  };
+}
+
+/**
+ * Extracts point-giving Keep earning offers from `dashboard.morePromotions`.
+ * @param {object} dashboard - `data.dashboard` from getuserinfo.
+ * @returns {object|null}
+ */
+function extractKeepEarningFromDashboardApi(dashboard) {
+  const promos = dashboard && dashboard.morePromotions;
+  if (!Array.isArray(promos) || promos.length === 0) return null;
+
+  const items = [];
+  for (const item of promos) {
+    if (!item || typeof item !== 'object') continue;
+    const attrs = (item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
+    const maxPts = typeof item.pointProgressMax === 'number'
+      ? item.pointProgressMax
+      : (typeof item.pointValue === 'number'
+        ? item.pointValue
+        : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null));
+    if (!maxPts || maxPts <= 0) continue;
+
+    const title = String(item.title || attrs.title || '').trim();
+    const offerName = String(item.name || item.offerId || '').trim();
+    const promoType = String(item.promotionType || attrs.type || '').trim();
+    if (/(referral|wallpaper|appdownload|bingapp)/i.test(`${offerName} ${title} ${promoType}`)) {
+      continue;
+    }
+
+    const progPts = typeof item.pointProgress === 'number' ? item.pointProgress : 0;
+    const isDone = Boolean(
+      item.complete ||
+      String(attrs.complete || '').toLowerCase() === 'true' ||
+      progPts >= maxPts
+    );
+    items.push({
+      title,
+      description: String(item.description || attrs.description || '').trim(),
+      destinationUrl: String(item.destinationUrl || attrs.destination || '').trim(),
+      complete: isDone,
+      points: maxPts,
+      promotionType: promoType,
+    });
+  }
+
+  return normalizeKeepEarning({ items });
+}
+
+/**
  * Normalizes Desktop search progress values and computes remaining search count.
- * @param {number} pointProgress - Current Desktop search points earned today.
- * @param {number} pointProgressMax - Daily Desktop search point cap.
- * @param {object} [extra] - Optional metadata (`pointsPerSearch`, `todayPoints`, `availablePoints`, `dailySet`).
+ * @param {number} pointProgress - Current Desktop search count earned today.
+ * @param {number} pointProgressMax - Daily Desktop search cap.
+ * @param {object} [extra] - Optional metadata (`todayPoints`, `availablePoints`, `dailySet`, `keepEarning`, `visualSearch`, `diag`).
  * @returns {object} Normalized status payload.
  */
 function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
@@ -645,6 +793,9 @@ function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
     todayPoints: typeof extra.todayPoints === 'number' && Number.isFinite(extra.todayPoints) ? extra.todayPoints : null,
     availablePoints: typeof extra.availablePoints === 'number' && Number.isFinite(extra.availablePoints) ? extra.availablePoints : null,
     dailySet: normalizeDailySet(extra.dailySet),
+    keepEarning: normalizeKeepEarning(extra.keepEarning),
+    visualSearch: normalizeVisualSearch(extra.visualSearch),
+    diag: extra.diag && typeof extra.diag === 'object' ? extra.diag : null,
     checkedAt: Date.now(),
   };
 }
@@ -696,13 +847,14 @@ function parseRewardsDesktopStatus(data) {
     pointsPerSearch: detectedPointsPerSearch,
     availablePoints: userStatus.availablePoints,
     dailySet: extractDailySetFromDashboardApi(dashboard),
+    keepEarning: extractKeepEarningFromDashboardApi(dashboard),
   });
 }
 
 /**
  * Self-contained DOM extractor injected into `https://rewards.bing.com/earn`.
- * Opens "Points breakdown" if needed for `Desktop Bing search` and inspects
- * `Daily Set Streak` (3 daily activities) via parallel timed same-origin API + deep DOM/Shadow DOM fallback.
+ * Extracts Desktop Bing search, Daily Set Streak, Keep earning (point-giving cards),
+ * and Visual Search Streak via parallel timed same-origin API + deep DOM/Shadow DOM fallback.
  * @returns {Promise<object>}
  */
 async function extractRewardsFromEarnPage() {
@@ -718,11 +870,17 @@ async function extractRewardsFromEarnPage() {
       const apiRes = await fetch('/api/getuserinfo?type=1', {
         method: 'GET',
         credentials: 'same-origin',
-        redirect: 'manual',
+        redirect: 'follow',
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
         signal: ctrl ? ctrl.signal : undefined,
       });
       if (!apiRes.ok) return null;
+      try {
+        const finalHost = new URL(apiRes.url, location.origin).hostname;
+        if (!finalHost.endsWith('rewards.bing.com')) return null;
+      } catch (_urlErr) {
+        return null;
+      }
       const ctype = (apiRes.headers.get('content-type') || '').toLowerCase();
       if (!ctype.includes('json')) return null;
       return await apiRes.json();
@@ -785,19 +943,31 @@ async function extractRewardsFromEarnPage() {
     return chunks.join('\n').slice(0, 120000);
   };
 
-  const findBestClickable = (regex, maxLen = 60) => {
+  const isNotHidden = (el) => {
+    if (!el) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+    } catch (_e) {
+      // Ignore computedStyle errors
+    }
+    return true;
+  };
+
+  const findBestClickable = (regex, maxLen = 60, rootEl = document) => {
     const isVisible = (el) => {
       if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+      if (!isNotHidden(el)) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     };
 
-    const pickShortest = (candidates) => {
+    const pickShortest = (candidates, requireBox) => {
       let best = null;
       let bestLen = Infinity;
       for (const el of candidates) {
         const target = (el.closest && el.closest('button, a, [role="button"]')) || el;
-        if (!isVisible(target)) continue;
+        if (requireBox ? !isVisible(target) : !isNotHidden(target)) continue;
         const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
         if (!txt || txt.length > maxLen || !regex.test(txt)) continue;
         const targetTxt = (target.textContent || '').replace(/\s+/g, ' ').trim();
@@ -810,9 +980,37 @@ async function extractRewardsFromEarnPage() {
       return best;
     };
 
-    const direct = pickShortest(queryAllDeep(document, 'button, a, [role="button"], [tabindex="0"]'));
-    if (direct) return direct;
-    return pickShortest(queryAllDeep(document, 'div, span, p, h1, h2, h3'));
+    const interactive = queryAllDeep(rootEl, 'button, a, [role="button"], [tabindex="0"]');
+    const fallback = queryAllDeep(rootEl, 'div, span, p, h1, h2, h3');
+    return (
+      pickShortest(interactive, true) ||
+      pickShortest(fallback, true) ||
+      pickShortest(interactive, false) ||
+      pickShortest(fallback, false)
+    );
+  };
+
+  const clickElementReliably = async (el) => {
+    if (!el) return;
+    try {
+      if (typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    } catch (_e) {
+      // Ignore scroll error
+    }
+    if (typeof el.click === 'function') {
+      el.click();
+    }
+    await sleepLocal(250);
+    const hasDialog = queryAllDeep(document, '[role="dialog"], [aria-modal="true"]').length > 0;
+    if (!hasDialog && typeof el.dispatchEvent === 'function') {
+      try {
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      } catch (_e) {
+        // Ignore mouse event dispatch error
+      }
+    }
   };
 
   const closeOpenDialog = async () => {
@@ -940,6 +1138,56 @@ async function extractRewardsFromEarnPage() {
     return { total: items.length, completed, items };
   };
 
+  const extractApiKeepEarning = (json) => {
+    const promos = json && json.dashboard && json.dashboard.morePromotions;
+    if (!Array.isArray(promos) || promos.length === 0) return null;
+
+    const items = [];
+    for (const item of promos) {
+      if (!item || typeof item !== 'object') continue;
+      const attrs = (item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
+      const maxPts = typeof item.pointProgressMax === 'number'
+        ? item.pointProgressMax
+        : (typeof item.pointValue === 'number'
+          ? item.pointValue
+          : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null));
+      if (!maxPts || maxPts <= 0) continue;
+
+      const title = String(item.title || attrs.title || '').trim();
+      const offerName = String(item.name || item.offerId || '').trim();
+      const promoType = String(item.promotionType || attrs.type || '').trim();
+      if (/(referral|wallpaper|appdownload|bingapp)/i.test(`${offerName} ${title} ${promoType}`)) {
+        continue;
+      }
+
+      const progPts = typeof item.pointProgress === 'number' ? item.pointProgress : 0;
+      const isDone = Boolean(
+        item.complete ||
+        String(attrs.complete || '').toLowerCase() === 'true' ||
+        progPts >= maxPts
+      );
+      items.push({
+        title,
+        description: String(item.description || attrs.description || '').trim(),
+        destinationUrl: String(item.destinationUrl || attrs.destination || '').trim(),
+        complete: isDone,
+        points: maxPts,
+        promotionType: promoType,
+      });
+    }
+
+    if (items.length === 0) return null;
+    const totalPoints = items.reduce((a, i) => a + (i.points || 0), 0);
+    const earnedPoints = items.reduce((a, i) => a + (i.complete ? (i.points || 0) : 0), 0);
+    return {
+      totalPoints,
+      earnedPoints,
+      total: items.length,
+      completed: items.filter((i) => i.complete).length,
+      items,
+    };
+  };
+
   const findDesktopNumbers = () => {
     const labelRegex = /^(?:desktop\s+bing\s+search|pc\s+search|tìm\s+kiếm\s+(?:bing\s+)?trên\s+(?:máy\s+tính|pc))$/i;
     const ratioRegex = /(\d+)\s*\/\s*(\d+)/;
@@ -993,6 +1241,32 @@ async function extractRewardsFromEarnPage() {
     return null;
   };
 
+  const findDailySetSummaryCard = () => {
+    const headings = queryAllDeep(document, 'h1, h2, h3, h4, div, span, p').filter((el) => {
+      if (el.children.length > 3) return false;
+      const t = (el.textContent || '').trim();
+      return /^(?:daily\s*set\s*streak|chuỗi\s*bộ\s*hàng\s*ngày)$/i.test(t);
+    });
+    for (const h of headings) {
+      if (h.closest && h.closest('[role="dialog"], [aria-modal="true"]')) continue;
+      let cur = h.parentElement;
+      for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
+        const txt = (cur.innerText || cur.textContent || '').trim();
+        const ratio = txt.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+        if (ratio && txt.length < 400) {
+          const trig = findBestClickable(/(?:Activity|Hoạt\s*động)\s*:\s*\d+\s*\/\s*\d+|daily\s*set\s*streak/i, 60, cur) || cur;
+          return {
+            completed: Number(ratio[1]),
+            total: Number(ratio[2]),
+            trigger: trig,
+          };
+        }
+        cur = cur.parentElement;
+      }
+    }
+    return null;
+  };
+
   const findDailySetFromDom = () => {
     const parseScope = (scopeEl) => {
       if (!scopeEl) return null;
@@ -1000,8 +1274,8 @@ async function extractRewardsFromEarnPage() {
       if (!scopeText) return null;
 
       const ratioMatch = scopeText.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
-      const isDailyHeader = /daily\s*set\s*streak|complete\s+all\s+3\s+activities|chuỗi\s*bộ\s*hàng\s*ngày/i.test(scopeText);
-      if (!ratioMatch && !isDailyHeader) return null;
+      const isDailyDrawer = /daily\s*set\s*streak|complete\s+all\s+3\s+activities|chuỗi\s*bộ\s*hàng\s*ngày/i.test(scopeText);
+      if (!isDailyDrawer) return null;
 
       const totalCount = ratioMatch ? Number(ratioMatch[2]) : 0;
       const completedCount = ratioMatch ? Number(ratioMatch[1]) : 0;
@@ -1038,7 +1312,6 @@ async function extractRewardsFromEarnPage() {
         cardCandidates = pickCardCandidates('article, section, div');
       }
 
-      // Keep leaf cards only so an outer wrapper around multiple cards is skipped
       const leafCards = cardCandidates.filter(
         (el) => !cardCandidates.some((other) => other !== el && el.contains(other))
       );
@@ -1084,46 +1357,167 @@ async function extractRewardsFromEarnPage() {
       };
     };
 
+    // Only parse Daily Set cards inside an open dialog/drawer so Keep earning cards are never mixed in
     const dialogs = queryAllDeep(document, '[role="dialog"], [aria-modal="true"]');
     for (const dlg of dialogs) {
       const parsed = parseScope(dlg);
-      if (parsed) return parsed;
+      if (parsed && parsed.items.length > 0) return parsed;
     }
 
-    const headings = queryAllDeep(document, 'h1, h2, h3, div, span, p').filter((el) => {
+    return null;
+  };
+
+  const findKeepEarningFromDom = () => {
+    const headings = queryAllDeep(document, 'h1, h2, h3, h4, div, span, p').filter((el) => {
       if (el.children.length > 3) return false;
       const t = (el.textContent || '').trim();
-      return /^(?:daily\s*set\s*streak|chuỗi\s*bộ\s*hàng\s*ngày)$/i.test(t);
+      return /^(?:keep\s+earning|tiếp\s+tục\s+kiếm\s+điểm)$/i.test(t);
     });
+
     for (const h of headings) {
       let cur = h.parentElement;
       for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
-        const parsed = parseScope(cur);
-        if (parsed && parsed.items.length > 0) return parsed;
+        const scopeText = (cur.innerText || cur.textContent || '').trim();
+        if (scopeText.length > 80 && scopeText.length < 15000) {
+          const headerRatio = scopeText.match(/^[^\n]*\b(\d+)\s*\/\s*(\d+)\b/m);
+          const pickCandidates = (selector) => {
+            const els = queryAllDeep(cur, selector);
+            return els.filter((el) => {
+              const aria = (el.getAttribute && el.getAttribute('aria-label')) || '';
+              if (/close|đóng|collapse|expand/i.test(aria)) return false;
+              const text = (el.innerText || el.textContent || '').trim();
+              if (!text || text.length < 8 || text.length > 280) return false;
+              if (/^keep\s+earning/i.test(text)) return false;
+
+              const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+              const ptsLine = lines.find((l) => /^[✓✔+]?\s*(\d{1,3})\s*(?:pts?|points?|điểm)?$/i.test(l));
+              if (!ptsLine) return false;
+              const meaningful = lines.filter(
+                (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
+              );
+              return meaningful.length > 0 && /[a-zA-ZÀ-ỹ]{3,}/.test(meaningful[0]);
+            });
+          };
+
+          let candidates = pickCandidates('a[href], [role="button"], button');
+          if (candidates.length === 0) {
+            candidates = pickCandidates('article, section, div');
+          }
+          const leafCards = candidates.filter(
+            (el) => !candidates.some((other) => other !== el && el.contains(other))
+          );
+
+          if (leafCards.length > 0 || headerRatio) {
+            const items = [];
+            const seenTitles = new Set();
+            for (const el of leafCards) {
+              const text = (el.innerText || el.textContent || '').trim();
+              const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+              const ptsLine = lines.find((l) => /^[✓✔+]?\s*(\d{1,3})\s*(?:pts?|points?|điểm)?$/i.test(l));
+              const ptsMatch = ptsLine ? ptsLine.match(/(\d{1,3})/) : null;
+              const points = ptsMatch ? Number(ptsMatch[1]) : null;
+              if (!points || points <= 0) continue;
+
+              const filteredLines = lines.filter(
+                (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
+              );
+              if (filteredLines.length === 0) continue;
+
+              const title = filteredLines[0];
+              if (!title || seenTitles.has(title.toLowerCase())) continue;
+              seenTitles.add(title.toLowerCase());
+
+              const description = filteredLines.length > 1 ? filteredLines[1] : '';
+              const anchor = el.tagName === 'A' ? el : (el.querySelector('a[href]') || (el.closest ? el.closest('a[href]') : null));
+              const href = anchor && anchor.getAttribute('href') ? anchor.href : '';
+              const complete = /\bcompleted\b|đã hoàn thành|hoàn tất/i.test(text);
+
+              items.push({
+                title,
+                description,
+                destinationUrl: href,
+                complete,
+                points,
+                promotionType: 'keep_earning_dom',
+              });
+              if (items.length >= 12) break;
+            }
+
+            const totalPoints = items.length > 0
+              ? items.reduce((a, i) => a + (i.points || 0), 0)
+              : (headerRatio ? Number(headerRatio[2]) : 0);
+            const earnedPoints = items.length > 0
+              ? items.reduce((a, i) => a + (i.complete ? (i.points || 0) : 0), 0)
+              : (headerRatio ? Number(headerRatio[1]) : 0);
+
+            return {
+              totalPoints,
+              earnedPoints,
+              total: items.length,
+              completed: items.filter((i) => i.complete).length,
+              items,
+            };
+          }
+        }
         cur = cur.parentElement;
       }
     }
-
-    return parseScope(document.body);
+    return null;
   };
 
-  // Wait for hydration OR fast-path API return
-  const markerRegex = /points?\s*breakdown|daily\s*set|today['’]s\s*points|available\s*points|desktop\s+bing\s+search|pc\s+search|phân\s*tích\s*điểm|chuỗi\s*bộ|điểm\s*hôm\s*nay/i;
-  const deadlineHydrate = Date.now() + 7000;
-  while (Date.now() < deadlineHydrate) {
-    if (apiSettled && apiResult) {
-      const fastDesktop = extractApiDesktop(apiResult);
-      const fastDaily = extractApiDailySet(apiResult);
-      if (fastDesktop && fastDaily && fastDaily.items.length > 0) {
-        return {
-          ...fastDesktop,
-          dailySet: fastDaily,
-          diag: { desktopSource: 'api_fast', dailySource: 'api_fast' },
-        };
+  const findVisualSearchFromDom = () => {
+    const headings = queryAllDeep(document, 'h1, h2, h3, h4, div, span, p').filter((el) => {
+      if (el.children.length > 3) return false;
+      const t = (el.textContent || '').trim();
+      return /^(?:visual\s+search(?:\s+streak)?|tìm\s+kiếm\s+(?:bằng\s+)?hình\s+ảnh)$/i.test(t);
+    });
+
+    for (const h of headings) {
+      let cur = h.parentElement;
+      for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
+        const txt = (cur.innerText || cur.textContent || '').trim();
+        if (txt.length > 10 && txt.length < 400) {
+          const ratio = txt.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i) || txt.match(/(\d+)\s*\/\s*(\d+)/);
+          const anchor = cur.tagName === 'A' ? cur : cur.querySelector('a[href]');
+          const href = anchor && anchor.getAttribute('href') ? anchor.href : '';
+          if (ratio) {
+            return {
+              available: true,
+              completed: Number(ratio[1]),
+              total: Number(ratio[2]),
+              destinationUrl: href,
+            };
+          }
+          if (/visual\s+search/i.test(txt)) {
+            const isDone = /\bcompleted\b|đã hoàn thành/i.test(txt);
+            return {
+              available: true,
+              completed: isDone ? 1 : 0,
+              total: 1,
+              destinationUrl: href,
+            };
+          }
+        }
+        cur = cur.parentElement;
       }
     }
-    if (findDesktopNumbers()) break;
-    if (markerRegex.test(getDeepVisibleText())) break;
+    return null;
+  };
+
+  // Wait for hydration (or fast-path API if no extra DOM-only cards exist)
+  const markerRegex = /points?\s*breakdown|daily\s*set|keep\s+earning|visual\s+search|today['’]s\s*points|available\s*points|desktop\s+bing\s+search|pc\s+search|phân\s*tích\s*điểm|chuỗi\s*bộ|điểm\s*hôm\s*nay/i;
+  const deadlineHydrate = Date.now() + 7000;
+  while (Date.now() < deadlineHydrate) {
+    const deepText = getDeepVisibleText();
+    if (findDesktopNumbers() && markerRegex.test(deepText)) break;
+    if (markerRegex.test(deepText)) {
+      // Give Streaks / Keep earning cards a brief moment to finish mounting
+      await sleepLocal(350);
+      break;
+    }
+    if (apiSettled && apiResult && extractApiDesktop(apiResult) && deepText.length > 80) {
+      break;
+    }
     await sleepLocal(300);
   }
 
@@ -1131,32 +1525,29 @@ async function extractRewardsFromEarnPage() {
   let desktopSource = 'dom';
   let openedBreakdownDrawer = false;
   let desktop = findDesktopNumbers();
-  if (!desktop) {
-    const apiDesktopEarly = apiSettled ? extractApiDesktop(apiResult) : null;
-    if (apiDesktopEarly) {
-      desktop = apiDesktopEarly;
-      desktopSource = 'api';
-    } else {
-      let trigger = null;
-      const breakdownRegex = /points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i;
-      const deadlineTrigger = Date.now() + 3500;
-      while (Date.now() < deadlineTrigger) {
-        trigger = findBestClickable(breakdownRegex, 50);
-        if (trigger || findDesktopNumbers()) break;
-        if (apiSettled && extractApiDesktop(apiResult)) break;
-        await sleepLocal(300);
-      }
+  let pbTriggerFound = false;
 
-      desktop = findDesktopNumbers();
-      if (!desktop && trigger && typeof trigger.click === 'function') {
-        openedBreakdownDrawer = true;
-        trigger.click();
-        const deadlineDrawer = Date.now() + 4000;
-        while (Date.now() < deadlineDrawer) {
-          await sleepLocal(300);
-          desktop = findDesktopNumbers();
-          if (desktop) break;
-        }
+  if (!desktop) {
+    let trigger = null;
+    const breakdownRegex = /points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i;
+    const deadlineTrigger = Date.now() + 3500;
+    while (Date.now() < deadlineTrigger) {
+      trigger = findBestClickable(breakdownRegex, 50);
+      if (trigger || findDesktopNumbers()) break;
+      if (apiSettled && extractApiDesktop(apiResult)) break;
+      await sleepLocal(300);
+    }
+
+    pbTriggerFound = Boolean(trigger);
+    desktop = findDesktopNumbers();
+    if (!desktop && trigger) {
+      openedBreakdownDrawer = true;
+      await clickElementReliably(trigger);
+      const deadlineDrawer = Date.now() + 4000;
+      while (Date.now() < deadlineDrawer) {
+        await sleepLocal(300);
+        desktop = findDesktopNumbers();
+        if (desktop) break;
       }
     }
   }
@@ -1180,14 +1571,17 @@ async function extractRewardsFromEarnPage() {
   let dailySource = 'api';
   let apiDailySet = extractApiDailySet(apiJson);
   let domDailySet = findDailySetFromDom();
+  const dailySummary = findDailySetSummaryCard();
+  let dsTriggerFound = Boolean(dailySummary);
 
   if (!apiDailySet || apiDailySet.items.length === 0) {
     dailySource = 'dom';
     if (!domDailySet || domDailySet.items.length === 0) {
-      const dailyTriggerRegex = /daily\s*set(?:\s*streak)?|chuỗi\s*bộ\s*hàng\s*ngày|bộ\s*hàng\s*ngày/i;
-      const dailyTrigger = findBestClickable(dailyTriggerRegex, 80);
-      if (dailyTrigger && typeof dailyTrigger.click === 'function') {
-        dailyTrigger.click();
+      const trigger = (dailySummary && dailySummary.trigger) ||
+        findBestClickable(/daily\s*set(?:\s*streak)?|chuỗi\s*bộ\s*hàng\s*ngày|bộ\s*hàng\s*ngày/i, 80);
+      dsTriggerFound = Boolean(trigger);
+      if (trigger) {
+        await clickElementReliably(trigger);
         const deadlineDaily = Date.now() + 4000;
         while (Date.now() < deadlineDaily) {
           await sleepLocal(250);
@@ -1218,22 +1612,87 @@ async function extractRewardsFromEarnPage() {
     dailySet.completed = dailySet.items.filter((i) => i.complete).length;
   } else if (!dailySet && domDailySet) {
     dailySet = domDailySet;
+  } else if (!dailySet && dailySummary) {
+    dailySource = 'summary';
+    dailySet = {
+      total: dailySummary.total,
+      completed: dailySummary.completed,
+      items: [],
+    };
   } else if (!dailySet) {
     dailySource = 'none';
   }
 
-  if (desktop) {
-    return { ...desktop, dailySet, diag: { desktopSource, dailySource } };
+  // Ensure API dailySet also respects live summary card `Activity: 3/3` completion
+  if (dailySet && dailySummary && dailySummary.total > 0 && dailySummary.completed >= dailySummary.total) {
+    dailySet.items = (dailySet.items || []).map((i) => ({ ...i, complete: true }));
+    dailySet.completed = dailySet.items.length > 0 ? dailySet.items.length : dailySummary.completed;
   }
 
-  if (dailySet && Array.isArray(dailySet.items) && dailySet.items.length > 0) {
+  // Phase C: Keep earning (point-giving offers only)
+  const apiKeepEarning = extractApiKeepEarning(apiJson);
+  const domKeepEarning = findKeepEarningFromDom();
+  let keepEarning = null;
+  let keepSource = 'none';
+  if (domKeepEarning && apiKeepEarning) {
+    keepSource = 'api+dom';
+    const apiByTitle = new Map();
+    for (const aItem of apiKeepEarning.items || []) {
+      if (aItem.title) apiByTitle.set(aItem.title.toLowerCase(), aItem);
+    }
+    const mergedItems = domKeepEarning.items.map((dItem) => {
+      const matched = dItem.title ? apiByTitle.get(dItem.title.toLowerCase()) : null;
+      return {
+        ...dItem,
+        destinationUrl: dItem.destinationUrl || (matched && matched.destinationUrl) || '',
+        complete: Boolean(dItem.complete || (matched && matched.complete)),
+      };
+    });
+    keepEarning = {
+      totalPoints: domKeepEarning.totalPoints || mergedItems.reduce((a, i) => a + (i.points || 0), 0),
+      earnedPoints: domKeepEarning.earnedPoints || mergedItems.reduce((a, i) => a + (i.complete ? (i.points || 0) : 0), 0),
+      total: mergedItems.length,
+      completed: mergedItems.filter((i) => i.complete).length,
+      items: mergedItems,
+    };
+  } else if (domKeepEarning) {
+    keepSource = 'dom';
+    keepEarning = domKeepEarning;
+  } else if (apiKeepEarning) {
+    keepSource = 'api';
+    keepEarning = apiKeepEarning;
+  }
+
+  // Phase D: Visual Search Streak
+  const visualSearch = findVisualSearchFromDom();
+
+  const diag = {
+    desktopSource,
+    dailySource,
+    keepSource,
+    visualFound: Boolean(visualSearch),
+    pbTriggerFound,
+    dsTriggerFound,
+  };
+
+  if (desktop) {
+    return { ...desktop, dailySet, keepEarning, visualSearch, diag };
+  }
+
+  if (
+    (dailySet && (dailySet.total > 0 || (dailySet.items && dailySet.items.length > 0))) ||
+    (keepEarning && keepEarning.total > 0) ||
+    Boolean(visualSearch)
+  ) {
     return {
       ok: true,
       pointProgress: 0,
       pointProgressMax: 0,
       todayPoints: null,
       dailySet,
-      diag: { desktopSource: 'none', dailySource },
+      keepEarning,
+      visualSearch,
+      diag,
     };
   }
 
@@ -1242,6 +1701,7 @@ async function extractRewardsFromEarnPage() {
     reason: 'not_logged_in',
     error: 'Chưa đăng nhập Microsoft Rewards.',
     diag: {
+      ...diag,
       path: location.pathname,
       textLen: (document.body ? document.body.innerText : '').trim().length,
       hasApi: Boolean(apiJson),
@@ -1310,6 +1770,9 @@ async function scrapeRewardsDesktopFromTab(tabId, signal) {
         const normalized = buildRewardsStatus(raw.pointProgress, raw.pointProgressMax, {
           todayPoints: raw.todayPoints,
           dailySet: raw.dailySet,
+          keepEarning: raw.keepEarning,
+          visualSearch: raw.visualSearch,
+          diag: raw.diag,
         });
         await saveLastRewardsStatus(normalized);
         console.log('[Rewards Helper] scrape OK:', raw.diag || {});
@@ -1469,6 +1932,84 @@ function parseRssTitles(xmlText, sourceId) {
   return results;
 }
 
+/**
+ * Validates and normalizes an RSS news image URL to a clean HTTPS image URL.
+ * Rejects tiny tracking pixels, favicons, and SVG assets.
+ * @param {string} rawUrl - Raw image URL from XML/HTML.
+ * @returns {string} Clean HTTPS image URL or empty string.
+ */
+function sanitizeNewsImageUrl(rawUrl) {
+  const decoded = decodeXmlEntities(String(rawUrl || '')).trim();
+  if (!decoded) return '';
+  try {
+    const parsed = new URL(decoded);
+    if (parsed.protocol !== 'https:') return '';
+    if (/(\.svg(\?|$)|favicon|pixel|1x1|blank\.gif|spacer\.gif)/i.test(parsed.href)) {
+      return '';
+    }
+    return parsed.href;
+  } catch (_e) {
+    return '';
+  }
+}
+
+/**
+ * Extracts deduplicated HTTPS news image URLs from RSS XML `<item>` entries.
+ * Supports `<ht:picture>`, `<enclosure>`, `<media:content/thumbnail>`, and `<img src>` in `<description>`.
+ * @param {string} xmlText - Raw XML feed body.
+ * @returns {string[]} Deduplicated HTTPS image URLs.
+ */
+function parseRssImages(xmlText) {
+  if (typeof xmlText !== 'string' || !xmlText) return [];
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  const seen = new Set();
+  const images = [];
+
+  const addCandidate = (raw) => {
+    const safe = sanitizeNewsImageUrl(raw);
+    if (!safe) return;
+    const key = safe.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    images.push(safe);
+  };
+
+  let match;
+  while ((match = itemRegex.exec(xmlText)) !== null) {
+    const block = match[1];
+
+    const htPic = block.match(/<ht:picture\b[^>]*>([\s\S]*?)<\/ht:picture>/i);
+    if (htPic) {
+      addCandidate(htPic[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1'));
+    }
+
+    const encMatch = block.match(/<enclosure\b[^>]*\burl=["']([^"']+)["'][^>]*>/i);
+    if (encMatch) {
+      addCandidate(encMatch[1]);
+    }
+
+    const mediaMatch = block.match(/<media:(?:content|thumbnail)\b[^>]*\burl=["']([^"']+)["'][^>]*>/i);
+    if (mediaMatch) {
+      addCandidate(mediaMatch[1]);
+    }
+
+    const descMatch = block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i);
+    if (descMatch) {
+      const descDecoded = decodeXmlEntities(
+        descMatch[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1')
+      );
+      const imgMatch = descDecoded.match(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i);
+      if (imgMatch) {
+        addCandidate(imgMatch[1]);
+      }
+    }
+
+    if (images.length >= MAX_ITEMS_PER_SOURCE) break;
+  }
+
+  return images;
+}
+
 function getLocalDateKey(nowMs = Date.now()) {
   const d = new Date(nowMs);
   const y = d.getFullYear();
@@ -1502,26 +2043,28 @@ async function fetchSingleNewsSource(source) {
       signal: controller.signal,
     });
     if (!response.ok) {
-      return { id: source.id, name: source.name, ok: false, titles: [] };
+      return { id: source.id, name: source.name, ok: false, titles: [], images: [] };
     }
     const rawText = await response.text();
     const boundedText = rawText.length > MAX_RSS_BYTES ? rawText.slice(0, MAX_RSS_BYTES) : rawText;
     const titles = parseRssTitles(boundedText, source.id);
-    return { id: source.id, name: source.name, ok: titles.length > 0, titles };
+    const images = parseRssImages(boundedText);
+    return { id: source.id, name: source.name, ok: titles.length > 0 || images.length > 0, titles, images };
   } catch (_err) {
-    return { id: source.id, name: source.name, ok: false, titles: [] };
+    return { id: source.id, name: source.name, ok: false, titles: [], images: [] };
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
 /**
- * Retrieves daily trending/hot news keywords from curated official RSS feeds with caching.
- * @param {{ forceRefresh?: boolean, sourceIds?: string[] }} [options]
+ * Retrieves daily trending/hot news keywords and image URLs from curated official RSS feeds with caching.
+ * @param {{ forceRefresh?: boolean, sourceIds?: string[], needImages?: boolean }} [options]
  * @returns {Promise<object>}
  */
 async function getTrendingNewsTopics(options = {}) {
   const forceRefresh = Boolean(options && options.forceRefresh);
+  const needImages = Boolean(options && options.needImages);
   const sourceIds = sanitizeTrendingSourceIds(options && options.sourceIds);
   const sortedSourceKey = sourceIds.slice().sort().join(',');
   const todayKey = getLocalDateKey();
@@ -1537,6 +2080,7 @@ async function getTrendingNewsTopics(options = {}) {
     cached = null;
   }
 
+  const cachedImages = cached && Array.isArray(cached.images) ? cached.images : [];
   if (
     !forceRefresh &&
     cached &&
@@ -1545,7 +2089,8 @@ async function getTrendingNewsTopics(options = {}) {
     Date.now() - cached.fetchedAt < TRENDING_CACHE_TTL_MS &&
     Array.isArray(cached.sourceIds) &&
     cached.sourceIds.slice().sort().join(',') === sortedSourceKey &&
-    cached.topics.length >= 10
+    cached.topics.length >= 10 &&
+    (!needImages || cachedImages.length > 0)
   ) {
     return {
       ok: true,
@@ -1554,6 +2099,7 @@ async function getTrendingNewsTopics(options = {}) {
       dateKey: cached.dateKey,
       sourceIds: cached.sourceIds,
       topics: cached.topics,
+      images: cachedImages,
       sourcesSucceeded: cached.sourcesSucceeded || [],
       sourcesFailed: cached.sourcesFailed || [],
     };
@@ -1563,46 +2109,55 @@ async function getTrendingNewsTopics(options = {}) {
   const settled = await Promise.allSettled(activeSources.map((src) => fetchSingleNewsSource(src)));
 
   const perSourceLists = [];
+  const perSourceImageLists = [];
   const sourcesSucceeded = [];
   const sourcesFailed = [];
 
   for (let i = 0; i < settled.length; i++) {
     const res = settled[i];
     const src = activeSources[i];
-    if (res.status === 'fulfilled' && res.value.ok && res.value.titles.length > 0) {
-      perSourceLists.push(res.value.titles);
+    if (res.status === 'fulfilled' && res.value.ok) {
+      if (res.value.titles.length > 0) perSourceLists.push(res.value.titles);
+      if (res.value.images.length > 0) perSourceImageLists.push(res.value.images);
       sourcesSucceeded.push(src.id);
     } else {
       sourcesFailed.push(src.id);
     }
   }
 
-  const merged = [];
-  const seen = new Set();
-  let index = 0;
-  let hasMore = true;
-  while (hasMore) {
-    hasMore = false;
-    for (const list of perSourceLists) {
-      if (index < list.length) {
-        hasMore = true;
-        const item = list[index];
-        const key = item.toLowerCase();
-        if (!seen.has(key)) {
-          seen.add(key);
-          merged.push(item);
+  const interleaveUnique = (lists) => {
+    const merged = [];
+    const seen = new Set();
+    let idx = 0;
+    let hasMore = true;
+    while (hasMore) {
+      hasMore = false;
+      for (const list of lists) {
+        if (idx < list.length) {
+          hasMore = true;
+          const item = list[idx];
+          const key = item.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            merged.push(item);
+          }
         }
       }
+      idx++;
     }
-    index++;
-  }
+    return merged;
+  };
 
-  if (merged.length > 0) {
+  const merged = interleaveUnique(perSourceLists);
+  const mergedImages = interleaveUnique(perSourceImageLists);
+
+  if (merged.length > 0 || mergedImages.length > 0) {
     const cacheEntry = {
       fetchedAt: Date.now(),
       dateKey: todayKey,
       sourceIds,
       topics: merged,
+      images: mergedImages,
       sourcesSucceeded,
       sourcesFailed,
     };
@@ -1626,6 +2181,7 @@ async function getTrendingNewsTopics(options = {}) {
       dateKey: cached.dateKey || todayKey,
       sourceIds: cached.sourceIds || sourceIds,
       topics: cached.topics,
+      images: cachedImages,
       sourcesSucceeded: [],
       sourcesFailed,
       error: 'Không thể cập nhật tin mới; đang dùng dữ liệu đã lưu trước đó.',
@@ -1639,10 +2195,34 @@ async function getTrendingNewsTopics(options = {}) {
     dateKey: todayKey,
     sourceIds,
     topics: [],
+    images: [],
     sourcesSucceeded: [],
     sourcesFailed,
     error: 'Không thể tải tin tức từ các nguồn báo chí.',
   };
+}
+
+/**
+ * Picks a random validated HTTPS news image URL from configured RSS sources for Bing Visual Search.
+ * @param {object} settings - Extension settings.
+ * @returns {Promise<string>} HTTPS image URL or empty string if unavailable.
+ */
+async function getNewsImageUrlForVisualSearch(settings) {
+  let trending = await getTrendingNewsTopics({
+    sourceIds: settings && settings.trendingSources,
+    needImages: true,
+  });
+  let pool = trending && Array.isArray(trending.images) ? trending.images : [];
+  if (pool.length === 0) {
+    trending = await getTrendingNewsTopics({
+      forceRefresh: true,
+      sourceIds: settings && settings.trendingSources,
+      needImages: true,
+    });
+    pool = trending && Array.isArray(trending.images) ? trending.images : [];
+  }
+  if (pool.length === 0) return '';
+  return pool[randInt(0, pool.length - 1)];
 }
 
 /**
@@ -1656,6 +2236,8 @@ async function getSettings() {
     delayMode: 'random',
     fixedDelaySeconds: 5,
     prioritizeDailySet: true,
+    autoKeepEarning: true,
+    autoVisualSearch: true,
     runInBackground: true,
     autoCloseTab: true,
     useTrendingTopics: true,
@@ -1680,6 +2262,12 @@ async function getSettings() {
   const prioritizeDailySet = typeof raw.prioritizeDailySet === 'boolean'
     ? raw.prioritizeDailySet
     : defaults.prioritizeDailySet;
+  const autoKeepEarning = typeof raw.autoKeepEarning === 'boolean'
+    ? raw.autoKeepEarning
+    : defaults.autoKeepEarning;
+  const autoVisualSearch = typeof raw.autoVisualSearch === 'boolean'
+    ? raw.autoVisualSearch
+    : defaults.autoVisualSearch;
   const runInBackground = typeof raw.runInBackground === 'boolean'
     ? raw.runInBackground
     : defaults.runInBackground;
@@ -1706,6 +2294,8 @@ async function getSettings() {
     delayMode,
     fixedDelaySeconds,
     prioritizeDailySet,
+    autoKeepEarning,
+    autoVisualSearch,
     runInBackground,
     autoCloseTab,
     useTrendingTopics,
@@ -1977,18 +2567,21 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
 }
 
 /**
- * Executes uncompleted Daily Set Streak tasks sequentially on the single active tab
- * before free Bing searches begin.
+ * Executes uncompleted Rewards activities (Daily Set or Keep earning) sequentially on the single active tab.
  * @param {object} params
  * @returns {Promise<{ completedCount: number, stopped: boolean }>}
  */
-async function runDailySetTasksOnTab({
+async function runActivityTasksOnTab({
   tabId,
   pendingItems,
   settings,
   executedTopics,
   signal,
   plannedTotalCount,
+  phase = 'daily_set',
+  phaseTitle = 'Daily Set',
+  badgePrefix = 'D',
+  logPrefix = '[Daily]',
 }) {
   let completedCount = 0;
   const items = Array.isArray(pendingItems) ? pendingItems : [];
@@ -2002,23 +2595,23 @@ async function runDailySetTasksOnTab({
     }
 
     const item = items[idx];
-    const title = (item && item.title) ? String(item.title).trim() : 'Daily Set task';
+    const title = (item && item.title) ? String(item.title).trim() : `${phaseTitle} task`;
     const desc = (item && item.description) ? String(item.description).trim() : '';
 
     let targetUrl = sanitizeDailySetUrl(item && item.destinationUrl);
     if (!targetUrl) {
       const query = title.length < 6 && desc ? `${title} ${desc}` : title;
-      targetUrl = buildBingUrl(query || 'Microsoft Rewards Daily Set');
+      targetUrl = buildBingUrl(query || `Microsoft Rewards ${phaseTitle}`);
     }
 
-    const shortTitle = title.length > 32 ? `${title.slice(0, 32)}…` : title;
-    sessionPhase = 'daily_set';
-    sessionPhaseLabel = `Daily Set (${idx + 1}/${items.length}): ${shortTitle}`;
+    const shortTitle = title.length > 28 ? `${title.slice(0, 28)}…` : title;
+    sessionPhase = phase;
+    sessionPhaseLabel = `${phaseTitle} (${idx + 1}/${items.length}): ${shortTitle}`;
     if (typeof plannedTotalCount === 'number' && plannedTotalCount > 0) {
       totalTabs = Math.max(totalTabs, plannedTotalCount);
     }
 
-    await chrome.action.setBadgeText({ text: `D${idx + 1}/${items.length}` }).catch(() => {});
+    await chrome.action.setBadgeText({ text: `${badgePrefix}${idx + 1}/${items.length}` }).catch(() => {});
     await persistSessionState();
     sendStatus();
 
@@ -2027,7 +2620,7 @@ async function runDailySetTasksOnTab({
       await chrome.tabs.update(tabId, { url: targetUrl });
     } catch (error) {
       loadWaiter.cancel();
-      console.warn('Failed to navigate Daily Set task (tab may have been closed):', error);
+      console.warn(`Failed to navigate ${phaseTitle} task (tab may have been closed):`, error);
       tabClosedMidSession = true;
       activeTabId = null;
       return { completedCount, stopped: true };
@@ -2040,7 +2633,7 @@ async function runDailySetTasksOnTab({
 
     openedTabs++;
     completedCount++;
-    executedTopics.push(`[Daily] ${title}`);
+    executedTopics.push(`${logPrefix} ${title}`);
     await persistSessionState();
     sendStatus();
 
@@ -2056,9 +2649,76 @@ async function runDailySetTasksOnTab({
 }
 
 /**
- * Auto-completes pending Daily Set Streak tasks first (when `prioritizeDailySet` is enabled),
- * then completes Desktop searches in a single tab by inspecting `rewards.bing.com/earn` DOM
- * ("Points breakdown" -> "Desktop Bing search"), running remaining searches, and verifying completion.
+ * Performs a Bing Visual Search on the active single tab using a real HTTPS news image URL
+ * extracted from the configured Vietnamese RSS news sources.
+ * @param {object} params
+ * @returns {Promise<{ completed: boolean, stopped: boolean }>}
+ */
+async function runVisualSearchOnTab({ tabId, settings, executedTopics, signal }) {
+  if (stopRequested || tabClosedMidSession) {
+    return { completed: false, stopped: true };
+  }
+
+  const imageUrl = await getNewsImageUrlForVisualSearch(settings);
+  if (!imageUrl) {
+    console.warn('[Rewards Helper] Visual Search skipped: no RSS news image URL available.');
+    return { completed: false, stopped: stopRequested || tabClosedMidSession };
+  }
+
+  const targetUrl = buildBingVisualSearchUrl(imageUrl);
+  if (!targetUrl) {
+    return { completed: false, stopped: stopRequested || tabClosedMidSession };
+  }
+
+  let imageHost = 'news';
+  try {
+    imageHost = new URL(imageUrl).hostname;
+  } catch (_e) {
+    // Ignore parse error
+  }
+
+  sessionPhase = 'visual_search';
+  sessionPhaseLabel = `Visual Search (${imageHost})`;
+  totalTabs = Math.max(totalTabs, executedTopics.length + 1);
+  await chrome.action.setBadgeText({ text: 'VS' }).catch(() => {});
+  await persistSessionState();
+  sendStatus();
+
+  const loadWaiter = createTabLoadWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+  try {
+    await chrome.tabs.update(tabId, { url: targetUrl });
+  } catch (error) {
+    loadWaiter.cancel();
+    console.warn('Failed to navigate Visual Search (tab may have been closed):', error);
+    tabClosedMidSession = true;
+    activeTabId = null;
+    return { completed: false, stopped: true };
+  }
+
+  await loadWaiter.promise;
+  if (stopRequested || tabClosedMidSession) {
+    return { completed: false, stopped: true };
+  }
+
+  openedTabs++;
+  executedTopics.push(`[Visual] ${imageHost}`);
+  await persistSessionState();
+  sendStatus();
+
+  const settleMs = settings.delayMode === 'immediate'
+    ? DAILY_TASK_SETTLE_MS
+    : settings.delayMode === 'fixed'
+      ? Math.max(2000, settings.fixedDelaySeconds * 1000)
+      : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
+  await abortableSleep(settleMs, signal);
+
+  return { completed: true, stopped: stopRequested || tabClosedMidSession };
+}
+
+/**
+ * Auto-completes pending Daily Set Streak, point-giving Keep earning offers, and Visual Search Streak
+ * first (when enabled), then completes Desktop Bing searches in a single tab by inspecting
+ * `rewards.bing.com/earn` DOM ("Points breakdown" -> "Desktop Bing search").
  */
 async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, signal) {
   let createdTab;
@@ -2092,6 +2752,8 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
   let previousPointProgress = -1;
   let hasRunFreeSearchBatch = false;
   const attemptedDailyKeys = new Set();
+  const attemptedKeepKeys = new Set();
+  let attemptedVisualSearch = false;
   let localSeen = normalizeSeenTopics(seenTopicsInput);
   let pendingLoadWaiter = null;
 
@@ -2110,7 +2772,7 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
       }
 
       sessionPhase = 'checking';
-      sessionPhaseLabel = 'Đang kiểm tra Rewards & Daily Set...';
+      sessionPhaseLabel = 'Đang kiểm tra Rewards, Daily Set & Streaks...';
       await persistSessionState();
       sendStatus();
 
@@ -2118,8 +2780,8 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
       if (stopRequested || tabClosedMidSession) break;
 
       if (!rewards.ok) {
+        keepTabOpenForLogin = true;
         if (rewards.reason === 'not_logged_in') {
-          keepTabOpenForLogin = true;
           await saveLastRewardsStatus({
             ok: false,
             reason: 'not_logged_in',
@@ -2130,6 +2792,8 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         }
         break;
       }
+
+      let ranPriorityTasks = false;
 
       // Phase 1: Prioritize uncompleted Daily Set Streak tasks first
       if (
@@ -2151,38 +2815,114 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
           }
 
           const plannedTotal = executedTopics.length + pendingDaily.length + Math.max(0, rewards.remainingSearches);
-          const dailyRes = await runDailySetTasksOnTab({
+          const dailyRes = await runActivityTasksOnTab({
             tabId,
             pendingItems: pendingDaily,
             settings,
             executedTopics,
             signal,
             plannedTotalCount: plannedTotal,
+            phase: 'daily_set',
+            phaseTitle: 'Daily Set',
+            badgePrefix: 'D',
+            logPrefix: '[Daily]',
           });
+          if (dailyRes.completedCount > 0) ranPriorityTasks = true;
           if (dailyRes.stopped || stopRequested || tabClosedMidSession) {
-            break;
-          }
-
-          // Re-check Rewards page to reflect Daily Set completion and latest Desktop remaining count
-          sessionPhase = 'checking';
-          sessionPhaseLabel = 'Đang xác nhận lại Daily Set & Desktop...';
-          await persistSessionState();
-          sendStatus();
-          try {
-            await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
-          } catch (_reNavErr) {
-            tabClosedMidSession = true;
-            activeTabId = null;
-            break;
-          }
-          rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
-          if (stopRequested || tabClosedMidSession || !rewards.ok) {
             break;
           }
         }
       }
 
-      // Phase 2: Free Bing searches until Desktop quota is satisfied
+      // Phase 2: Point-giving Keep earning offers
+      if (
+        settings.autoKeepEarning &&
+        rewards.keepEarning &&
+        Array.isArray(rewards.keepEarning.items) &&
+        rewards.keepEarning.items.length > 0
+      ) {
+        const pendingKeep = rewards.keepEarning.items.filter((item) => {
+          if (!item || item.complete || !item.points || item.points <= 0) return false;
+          const key = (item.destinationUrl || item.title || '').toLowerCase();
+          return Boolean(key) && !attemptedKeepKeys.has(key);
+        });
+
+        if (pendingKeep.length > 0) {
+          for (const item of pendingKeep) {
+            const key = (item.destinationUrl || item.title || '').toLowerCase();
+            if (key) attemptedKeepKeys.add(key);
+          }
+
+          const plannedTotal = executedTopics.length + pendingKeep.length + Math.max(0, rewards.remainingSearches);
+          const keepRes = await runActivityTasksOnTab({
+            tabId,
+            pendingItems: pendingKeep,
+            settings,
+            executedTopics,
+            signal,
+            plannedTotalCount: plannedTotal,
+            phase: 'keep_earning',
+            phaseTitle: 'Keep earning',
+            badgePrefix: 'K',
+            logPrefix: '[Keep]',
+          });
+          if (keepRes.completedCount > 0) ranPriorityTasks = true;
+          if (keepRes.stopped || stopRequested || tabClosedMidSession) {
+            break;
+          }
+        }
+      }
+
+      // Phase 3: Visual Search Streak (using real online RSS news image URL)
+      if (
+        settings.autoVisualSearch &&
+        !attemptedVisualSearch &&
+        rewards.visualSearch &&
+        rewards.visualSearch.available &&
+        rewards.visualSearch.remaining > 0
+      ) {
+        attemptedVisualSearch = true;
+        const vsRes = await runVisualSearchOnTab({
+          tabId,
+          settings,
+          executedTopics,
+          signal,
+        });
+        if (vsRes.completed) ranPriorityTasks = true;
+        if (vsRes.stopped || stopRequested || tabClosedMidSession) {
+          break;
+        }
+      }
+
+      // Re-check Rewards page once after priority tasks to refresh statuses & Desktop count
+      if (ranPriorityTasks) {
+        sessionPhase = 'checking';
+        sessionPhaseLabel = 'Đang xác nhận lại Rewards & Desktop...';
+        await persistSessionState();
+        sendStatus();
+        try {
+          await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
+        } catch (_reNavErr) {
+          tabClosedMidSession = true;
+          activeTabId = null;
+          break;
+        }
+        rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+        if (stopRequested || tabClosedMidSession || !rewards.ok) {
+          if (!rewards.ok) keepTabOpenForLogin = true;
+          break;
+        }
+      }
+
+      // Guard: if Desktop search cap wasn't readable and nothing ran, leave tab open for inspection
+      if (rewards.pointProgressMax === 0 && executedTopics.length === 0) {
+        keepTabOpenForLogin = true;
+        console.warn('[Rewards Helper] Could not read Desktop search quota (diag):', rewards.diag || {});
+        await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+        break;
+      }
+
+      // Phase 4: Free Bing searches until Desktop quota is satisfied
       if (rewards.isCompleted || rewards.remainingSearches <= 0) {
         break;
       }
@@ -2263,8 +3003,8 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
 }
 
 /**
- * Manual mode runner when `prioritizeDailySet` is enabled: opens 1 tab to `rewards.bing.com/earn`,
- * completes any uncompleted Daily Set Streak tasks first (if signed in), then runs all manual free searches
+ * Manual mode runner when any priority task toggle is enabled: opens 1 tab to `rewards.bing.com/earn`,
+ * completes uncompleted Daily Set, Keep earning, and Visual Search tasks first, then runs manual searches
  * sequentially on that same tab.
  */
 async function runManualWithDailySetFirst(selectedTopics, settings, executedTopics, signal) {
@@ -2301,7 +3041,7 @@ async function runManualWithDailySetFirst(selectedTopics, settings, executedTopi
   let pendingLoadWaiter = null;
   try {
     sessionPhase = 'checking';
-    sessionPhaseLabel = 'Đang kiểm tra Daily Set...';
+    sessionPhaseLabel = 'Đang kiểm tra Daily Set & Streaks...';
     totalTabs = selectedTopics.length;
     await chrome.action.setBadgeText({ text: '...' }).catch(() => {});
     await persistSessionState();
@@ -2310,19 +3050,62 @@ async function runManualWithDailySetFirst(selectedTopics, settings, executedTopi
     const rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
     if (stopRequested || tabClosedMidSession) return;
 
-    if (rewards.ok && rewards.dailySet && Array.isArray(rewards.dailySet.items)) {
-      const pendingDaily = rewards.dailySet.items.filter((item) => item && !item.complete);
-      if (pendingDaily.length > 0) {
-        totalTabs = pendingDaily.length + selectedTopics.length;
-        const dailyRes = await runDailySetTasksOnTab({
+    if (rewards.ok) {
+      if (settings.prioritizeDailySet && rewards.dailySet && Array.isArray(rewards.dailySet.items)) {
+        const pendingDaily = rewards.dailySet.items.filter((item) => item && !item.complete);
+        if (pendingDaily.length > 0) {
+          totalTabs = pendingDaily.length + selectedTopics.length;
+          const dailyRes = await runActivityTasksOnTab({
+            tabId,
+            pendingItems: pendingDaily,
+            settings,
+            executedTopics,
+            signal,
+            plannedTotalCount: totalTabs,
+            phase: 'daily_set',
+            phaseTitle: 'Daily Set',
+            badgePrefix: 'D',
+            logPrefix: '[Daily]',
+          });
+          if (dailyRes.stopped || stopRequested || tabClosedMidSession) return;
+        }
+      }
+
+      if (settings.autoKeepEarning && rewards.keepEarning && Array.isArray(rewards.keepEarning.items)) {
+        const pendingKeep = rewards.keepEarning.items.filter(
+          (item) => item && !item.complete && item.points > 0
+        );
+        if (pendingKeep.length > 0) {
+          totalTabs = executedTopics.length + pendingKeep.length + selectedTopics.length;
+          const keepRes = await runActivityTasksOnTab({
+            tabId,
+            pendingItems: pendingKeep,
+            settings,
+            executedTopics,
+            signal,
+            plannedTotalCount: totalTabs,
+            phase: 'keep_earning',
+            phaseTitle: 'Keep earning',
+            badgePrefix: 'K',
+            logPrefix: '[Keep]',
+          });
+          if (keepRes.stopped || stopRequested || tabClosedMidSession) return;
+        }
+      }
+
+      if (
+        settings.autoVisualSearch &&
+        rewards.visualSearch &&
+        rewards.visualSearch.available &&
+        rewards.visualSearch.remaining > 0
+      ) {
+        const vsRes = await runVisualSearchOnTab({
           tabId,
-          pendingItems: pendingDaily,
           settings,
           executedTopics,
           signal,
-          plannedTotalCount: totalTabs,
         });
-        if (dailyRes.stopped || stopRequested || tabClosedMidSession) return;
+        if (vsRes.stopped || stopRequested || tabClosedMidSession) return;
       }
     }
 
@@ -2445,7 +3228,7 @@ const openTabs = async (options = {}) => {
       totalTabs = selectedTopics.length;
       openedTabs = 0;
 
-      if (settings.prioritizeDailySet) {
+      if (settings.prioritizeDailySet || settings.autoKeepEarning || settings.autoVisualSearch) {
         await runManualWithDailySetFirst(
           selectedTopics,
           settings,
@@ -2478,7 +3261,7 @@ const openTabs = async (options = {}) => {
         const seenMap = rotated ? Object.create(null) : normalizeSeenTopics(fresh.seenTopics);
         const now = Date.now();
         for (const t of executedTopics) {
-          if (t && !t.startsWith('[Daily] ')) {
+          if (t && !t.startsWith('[Daily] ') && !t.startsWith('[Keep] ') && !t.startsWith('[Visual] ')) {
             seenMap[t] = now;
           }
         }

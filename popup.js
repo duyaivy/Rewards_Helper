@@ -79,6 +79,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const dailySetBadge = document.getElementById('dailySetBadge');
   const dailySetInfo = document.getElementById('dailySetInfo');
   const dailySetList = document.getElementById('dailySetList');
+  const keepEarningBadge = document.getElementById('keepEarningBadge');
+  const keepEarningInfo = document.getElementById('keepEarningInfo');
+  const visualSearchBadge = document.getElementById('visualSearchBadge');
+  const visualSearchInfo = document.getElementById('visualSearchInfo');
   const popupNotice = document.getElementById('popupNotice');
 
   const tabButtons = document.querySelectorAll('.popup-tab-btn[data-tab]');
@@ -92,6 +96,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const fixedDelayWrap = document.getElementById('popupFixedDelayWrap');
   const fixedDelaySecondsInput = document.getElementById('popupFixedDelaySeconds');
   const prioritizeDailySetCheckbox = document.getElementById('popupPrioritizeDailySet');
+  const autoKeepEarningCheckbox = document.getElementById('popupAutoKeepEarning');
+  const autoVisualSearchCheckbox = document.getElementById('popupAutoVisualSearch');
   const useTrendingCheckbox = document.getElementById('popupUseTrendingTopics');
   const runInBackgroundCheckbox = document.getElementById('popupRunInBackground');
   const autoCloseTabCheckbox = document.getElementById('popupAutoCloseTab');
@@ -137,22 +143,22 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function updateRunModeUI(runMode, manualCount, prioritizeDailySet = true) {
+  function updateRunModeUI(runMode, manualCount, hasPriorityTasks = true) {
     const safeCount = Number.isInteger(manualCount) && manualCount >= MIN_TABS && manualCount <= MAX_TABS
       ? manualCount
       : 1;
     if (runMode === 'manual') {
       startBtn.textContent = `Bắt đầu (${safeCount} lượt)`;
       if (modeHintText) {
-        modeHintText.textContent = prioritizeDailySet
-          ? `Ưu tiên 3 nhiệm vụ Daily Set → Chạy ${safeCount} lượt tự do`
+        modeHintText.textContent = hasPriorityTasks
+          ? `Ưu tiên Daily Set / Keep earning / Visual → ${safeCount} lượt tự do`
           : `Chế độ thủ công: chạy cố định ${safeCount} lượt tìm kiếm`;
       }
     } else {
       startBtn.textContent = 'Bắt đầu';
       if (modeHintText) {
-        modeHintText.textContent = prioritizeDailySet
-          ? 'Ưu tiên 3 nhiệm vụ Daily Set → Tự tìm đủ Desktop'
+        modeHintText.textContent = hasPriorityTasks
+          ? 'Ưu tiên Daily Set / Keep earning / Visual → Đủ Desktop'
           : 'Chế độ tự động: kiểm tra Rewards & tìm đến khi đủ Desktop';
       }
     }
@@ -287,8 +293,49 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function renderBonusTasksStatus(res) {
+    if (keepEarningBadge && keepEarningInfo) {
+      const ke = res && res.ok && res.keepEarning ? res.keepEarning : null;
+      if (!ke) {
+        keepEarningBadge.textContent = '--';
+        keepEarningBadge.classList.remove('done');
+        keepEarningInfo.textContent = 'Ưu tiên các thẻ có điểm';
+      } else {
+        const allKeDone = ke.remaining === 0 && (ke.total > 0 || ke.totalPoints > 0);
+        if (ke.totalPoints > 0) {
+          keepEarningBadge.textContent = allKeDone ? `${ke.earnedPoints}/${ke.totalPoints} ✓` : `${ke.earnedPoints}/${ke.totalPoints}`;
+        } else {
+          keepEarningBadge.textContent = allKeDone ? `${ke.completed}/${ke.total} ✓` : `${ke.remaining} còn lại`;
+        }
+        keepEarningBadge.classList.toggle('done', allKeDone);
+        keepEarningInfo.textContent = allKeDone
+          ? 'Đã xong các thẻ có điểm'
+          : `Còn ${ke.remaining} thẻ có điểm`;
+      }
+    }
+
+    if (visualSearchBadge && visualSearchInfo) {
+      const vs = res && res.ok ? res.visualSearch : null;
+      if (!res || !res.ok) {
+        visualSearchBadge.textContent = '--';
+        visualSearchBadge.classList.remove('done');
+        visualSearchInfo.textContent = 'Ảnh từ báo RSS';
+      } else if (!vs || !vs.available) {
+        visualSearchBadge.textContent = 'Không có';
+        visualSearchBadge.classList.remove('done');
+        visualSearchInfo.textContent = 'Tài khoản chưa có mục này';
+      } else {
+        const vsDone = vs.remaining === 0;
+        visualSearchBadge.textContent = vsDone ? `${vs.completed}/${vs.total} ✓` : `${vs.completed}/${vs.total}`;
+        visualSearchBadge.classList.toggle('done', vsDone);
+        visualSearchInfo.textContent = vsDone ? 'Đã hoàn thành hôm nay' : 'Sẽ tìm ảnh từ báo RSS';
+      }
+    }
+  }
+
   function renderRewardsStatus(res) {
     renderDailySetStatus(res);
+    renderBonusTasksStatus(res);
     if (!rewardsInfo) return;
     if (!res || !res.ok) {
       if (rewardsScore) rewardsScore.textContent = '-- / --';
@@ -362,6 +409,8 @@ document.addEventListener('DOMContentLoaded', () => {
         'delayMode',
         'fixedDelaySeconds',
         'prioritizeDailySet',
+        'autoKeepEarning',
+        'autoVisualSearch',
         'runInBackground',
         'autoCloseTab',
         'useTrendingTopics',
@@ -383,10 +432,18 @@ document.addEventListener('DOMContentLoaded', () => {
         : 1;
       if (tabsToOpenInput) tabsToOpenInput.value = tabsCount;
       const prioritizeDailySet = typeof settings.prioritizeDailySet === 'boolean' ? settings.prioritizeDailySet : true;
+      const autoKeepEarning = typeof settings.autoKeepEarning === 'boolean' ? settings.autoKeepEarning : true;
+      const autoVisualSearch = typeof settings.autoVisualSearch === 'boolean' ? settings.autoVisualSearch : true;
       if (prioritizeDailySetCheckbox) {
         prioritizeDailySetCheckbox.checked = prioritizeDailySet;
       }
-      updateRunModeUI(runMode, tabsCount, prioritizeDailySet);
+      if (autoKeepEarningCheckbox) {
+        autoKeepEarningCheckbox.checked = autoKeepEarning;
+      }
+      if (autoVisualSearchCheckbox) {
+        autoVisualSearchCheckbox.checked = autoVisualSearch;
+      }
+      updateRunModeUI(runMode, tabsCount, prioritizeDailySet || autoKeepEarning || autoVisualSearch);
 
       const selectedMode = ALLOWED_DELAY_MODES.includes(settings.delayMode) ? settings.delayMode : 'random';
       delayModeRadios.forEach((radio) => {
@@ -603,6 +660,8 @@ document.addEventListener('DOMContentLoaded', () => {
         runMode,
         delayMode,
         prioritizeDailySet: prioritizeDailySetCheckbox ? Boolean(prioritizeDailySetCheckbox.checked) : true,
+        autoKeepEarning: autoKeepEarningCheckbox ? Boolean(autoKeepEarningCheckbox.checked) : true,
+        autoVisualSearch: autoVisualSearchCheckbox ? Boolean(autoVisualSearchCheckbox.checked) : true,
         useTrendingTopics: useTrendingCheckbox ? Boolean(useTrendingCheckbox.checked) : true,
         runInBackground: runInBackgroundCheckbox ? Boolean(runInBackgroundCheckbox.checked) : true,
         autoCloseTab: autoCloseTabCheckbox ? Boolean(autoCloseTabCheckbox.checked) : true,
@@ -620,7 +679,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         await storageSave(payload);
-        updateRunModeUI(runMode, payload.tabsToOpen || 1, payload.prioritizeDailySet);
+        updateRunModeUI(
+          runMode,
+          payload.tabsToOpen || 1,
+          payload.prioritizeDailySet || payload.autoKeepEarning || payload.autoVisualSearch
+        );
         showNotice('Đã lưu tùy chọn!', 'info');
       } catch (_err) {
         showNotice('Không thể lưu tùy chọn.', 'error');

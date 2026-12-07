@@ -559,6 +559,20 @@
               </span>
             </label>
             <label class="checkbox-card">
+              <input type="checkbox" id="autoKeepEarning" checked>
+              <span>
+                <span class="checkbox-title">Tự động hoàn thành mục Keep earning (các thẻ có điểm)</span>
+                <span class="checkbox-desc">Chỉ thực hiện các nhiệm vụ có gắn điểm thưởng trong mục Keep earning và bỏ qua các thẻ quảng bá 0 điểm.</span>
+              </span>
+            </label>
+            <label class="checkbox-card">
+              <input type="checkbox" id="autoVisualSearch" checked>
+              <span>
+                <span class="checkbox-title">Tự động làm Visual Search Streak (lấy ảnh từ báo RSS)</span>
+                <span class="checkbox-desc">Nếu tài khoản có thẻ Visual Search Streak chưa hoàn thành, tự lấy ảnh trực tuyến từ các báo (VnExpress, Tuổi Trẻ, Dân Trí, Google Trends) để tìm kiếm bằng hình ảnh trên Bing.</span>
+              </span>
+            </label>
+            <label class="checkbox-card">
               <input type="checkbox" id="useTrendingTopics" checked>
               <span>
                 <span class="checkbox-title">Tự động lấy chủ đề hot từ báo chí hôm nay</span>
@@ -682,7 +696,7 @@
         <div class="form-group">
           <label>Nhật ký thay đổi (Changelog)</label>
           <ul class="changelog-list">
-            <li><strong>v1.0 (Hiện tại — by duyaivy):</strong> Giao diện Warm Minimal lấy cảm hứng từ Microsoft Rewards, ưu tiên quét &amp; hoàn thành 3 nhiệm vụ Daily Set Streak trên <code>rewards.bing.com/earn</code> trước khi tự chạy tìm kiếm tự do, đọc trực tiếp tiến độ Desktop Bing search để tự tìm đến khi đủ, tự lấy tin hot hằng ngày từ báo chí/Google Trends, mini-app 3 tab, nạp sẵn 20 chủ đề mẫu, bảo mật MV3.</li>
+            <li><strong>v1.0 (Hiện tại — by duyaivy):</strong> Giao diện Warm Minimal lấy cảm hứng từ Microsoft Rewards; ưu tiên hoàn thành 3 nhiệm vụ Daily Set Streak, các thẻ có điểm trong Keep earning và Visual Search Streak (ảnh từ nguồn báo RSS) trước khi chạy tìm kiếm Desktop tự do theo đúng số lượt còn thiếu; hỗ trợ kịch bản Playwright độc lập; mini-app 3 tab và bảo mật MV3.</li>
             <li><strong>v0.1:</strong> Phiên bản nền tảng hỗ trợ tìm kiếm tuần tự, tùy chỉnh chủ đề và delay.</li>
           </ul>
         </div>
