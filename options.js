@@ -1,4 +1,5 @@
 const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
+const ALLOWED_RUN_MODES = ['auto_desktop', 'manual'];
 const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
 const MIN_TABS = 1;
 const MAX_TABS = 100;
@@ -46,6 +47,8 @@ const UI = {
       fileInput: document.getElementById('customTopicsFile'),
       saveButton: document.getElementById('save'),
       statusDiv: document.getElementById('status'),
+      runModeRadios: document.querySelectorAll('input[name="runMode"]'),
+      manualCountSettingDiv: document.getElementById('manualCountSetting'),
       tabsToOpenInput: document.getElementById('tabsToOpen'),
       delayModeRadios: document.querySelectorAll('input[name="delayMode"]'),
       fixedDelaySettingDiv: document.getElementById('fixedDelaySetting'),
@@ -108,6 +111,18 @@ const UI = {
 
     if (Number.isInteger(settings.tabsToOpen) && settings.tabsToOpen >= MIN_TABS && settings.tabsToOpen <= MAX_TABS) {
       this.elements.tabsToOpenInput.value = settings.tabsToOpen;
+    }
+
+    const selectedRunMode = ALLOWED_RUN_MODES.includes(settings.runMode)
+      ? settings.runMode
+      : 'auto_desktop';
+    if (this.elements.runModeRadios) {
+      this.elements.runModeRadios.forEach((radio) => {
+        radio.checked = radio.value === selectedRunMode;
+      });
+    }
+    if (this.elements.manualCountSettingDiv) {
+      this.elements.manualCountSettingDiv.style.display = selectedRunMode === 'manual' ? 'block' : 'none';
     }
     if (
       Number.isInteger(settings.fixedDelaySeconds) &&
@@ -202,6 +217,13 @@ const UI = {
   },
 
   getGeneralSettings() {
+    let checkedRunMode = 'auto_desktop';
+    if (this.elements.runModeRadios) {
+      this.elements.runModeRadios.forEach((radio) => {
+        if (radio.checked) checkedRunMode = radio.value;
+      });
+    }
+    const runMode = ALLOWED_RUN_MODES.includes(checkedRunMode) ? checkedRunMode : 'auto_desktop';
     const tabsToOpen = parseStrictPositiveInt(this.elements.tabsToOpenInput.value);
     let checkedValue = 'immediate';
     this.elements.delayModeRadios.forEach((radio) => {
@@ -218,7 +240,7 @@ const UI = {
     const useTrendingTopics = this.elements.useTrendingTopicsCheckbox
       ? Boolean(this.elements.useTrendingTopicsCheckbox.checked)
       : true;
-    return { tabsToOpen, delayMode, fixedDelaySeconds, runInBackground, autoCloseTab, useTrendingTopics };
+    return { runMode, tabsToOpen, delayMode, fixedDelaySeconds, runInBackground, autoCloseTab, useTrendingTopics };
   },
 
   getCustomTopics() {
@@ -351,6 +373,7 @@ const App = {
       const settings = await Storage.load([
         'customTopics',
         'customTopicsSeeded',
+        'runMode',
         'tabsToOpen',
         'delayMode',
         'fixedDelaySeconds',
@@ -397,6 +420,15 @@ const App = {
     }
     UI.elements.customTopicsArea.addEventListener('input', () => UI.updateTopicsCount());
     UI.elements.sidebarNav.addEventListener('click', this.handleSidebarNav.bind(this));
+    if (UI.elements.runModeRadios) {
+      UI.elements.runModeRadios.forEach((radio) => {
+        radio.addEventListener('change', (e) => {
+          if (UI.elements.manualCountSettingDiv) {
+            UI.elements.manualCountSettingDiv.style.display = e.target.value === 'manual' ? 'block' : 'none';
+          }
+        });
+      });
+    }
     UI.elements.delayModeRadios.forEach((radio) => {
       radio.addEventListener('change', (e) => {
         UI.elements.fixedDelaySettingDiv.style.display = e.target.value === 'fixed' ? 'block' : 'none';
@@ -419,6 +451,7 @@ const App = {
 
   async handleSaveGeneral() {
     const {
+      runMode,
       tabsToOpen,
       delayMode,
       fixedDelaySeconds,
@@ -426,7 +459,7 @@ const App = {
       autoCloseTab,
       useTrendingTopics,
     } = UI.getGeneralSettings();
-    if (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS) {
+    if (runMode === 'manual' && (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS)) {
       return UI.showStatus('Số lượt tìm kiếm không hợp lệ (phải từ 1 đến 100).', 4000, true);
     }
     if (
@@ -436,7 +469,10 @@ const App = {
       return UI.showStatus('Số giây delay không hợp lệ (phải từ 1 đến 25 giây).', 4000, true);
     }
 
-    const payload = { tabsToOpen, delayMode, runInBackground, autoCloseTab, useTrendingTopics };
+    const payload = { runMode, delayMode, runInBackground, autoCloseTab, useTrendingTopics };
+    if (Number.isInteger(tabsToOpen) && tabsToOpen >= MIN_TABS && tabsToOpen <= MAX_TABS) {
+      payload.tabsToOpen = tabsToOpen;
+    }
     if (
       Number.isInteger(fixedDelaySeconds) &&
       fixedDelaySeconds >= MIN_FIXED_DELAY &&

@@ -1,4 +1,5 @@
 const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
+const ALLOWED_RUN_MODES = ['auto_desktop', 'manual'];
 const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
 const MIN_TABS = 1;
 const MAX_TABS = 100;
@@ -60,14 +61,16 @@ function storageSave(data) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  const runRemainingBtn = document.getElementById('runRemainingBtn');
   const startBtn = document.getElementById('startBtn');
   const stopBtn = document.getElementById('stopBtn');
   const optionsBtn = document.getElementById('optionsBtn');
   const statusDisplay = document.getElementById('statusDisplay');
+  const modeHintText = document.getElementById('modeHintText');
   const progressWrap = document.getElementById('progressWrap');
   const progressBar = document.getElementById('progressBar');
   const progressText = document.getElementById('progressText');
+  const rewardsScore = document.getElementById('rewardsScore');
+  const rewardsRemainBadge = document.getElementById('rewardsRemainBadge');
   const rewardsInfo = document.getElementById('rewardsInfo');
   const rewardsProgressWrap = document.getElementById('rewardsProgressWrap');
   const rewardsProgressBar = document.getElementById('rewardsProgressBar');
@@ -79,6 +82,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const tabPanels = document.querySelectorAll('.tab-panel');
 
   // Settings tab elements
+  const runModeRadios = document.querySelectorAll('input[name="popupRunMode"]');
+  const manualCountWrap = document.getElementById('popupManualCountWrap');
   const tabsToOpenInput = document.getElementById('popupTabsToOpen');
   const delayModeRadios = document.querySelectorAll('input[name="popupDelayMode"]');
   const fixedDelayWrap = document.getElementById('popupFixedDelayWrap');
@@ -128,9 +133,21 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function updateManualButtonLabel(count) {
-    const safeCount = Number.isInteger(count) && count >= MIN_TABS && count <= MAX_TABS ? count : 1;
-    startBtn.textContent = `Chạy thủ công (${safeCount} lượt)`;
+  function updateRunModeUI(runMode, manualCount) {
+    const safeCount = Number.isInteger(manualCount) && manualCount >= MIN_TABS && manualCount <= MAX_TABS
+      ? manualCount
+      : 1;
+    if (runMode === 'manual') {
+      startBtn.textContent = `Bắt đầu (${safeCount} lượt)`;
+      if (modeHintText) {
+        modeHintText.textContent = `Chế độ thủ công: chạy cố định ${safeCount} lượt tìm kiếm`;
+      }
+    } else {
+      startBtn.textContent = 'Bắt đầu';
+      if (modeHintText) {
+        modeHintText.textContent = 'Chế độ tự động: kiểm tra Rewards & tìm đến khi đủ Desktop';
+      }
+    }
   }
 
   function getCustomTopicsList() {
@@ -201,9 +218,70 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function renderRewardsStatus(res) {
+    if (!rewardsInfo) return;
+    if (!res || !res.ok) {
+      if (rewardsScore) rewardsScore.textContent = '-- / --';
+      if (rewardsRemainBadge) rewardsRemainBadge.style.display = 'none';
+      if (rewardsProgressWrap) rewardsProgressWrap.style.display = 'none';
+
+      if (res && res.reason === 'not_checked') {
+        rewardsInfo.textContent = 'Bấm "Bắt đầu" để tự mở & kiểm tra đủ lượt Desktop, hoặc bấm ↻ để xem trước.';
+      } else {
+        rewardsInfo.textContent = (res && res.error) ? res.error : 'Chưa kiểm tra được tiến độ Microsoft Rewards.';
+      }
+
+      if (openRewardsBtn) {
+        openRewardsBtn.style.display = res && res.reason === 'not_logged_in' ? 'block' : 'none';
+      }
+      return;
+    }
+
+    if (openRewardsBtn) openRewardsBtn.style.display = 'none';
+    if (rewardsScore) {
+      rewardsScore.textContent = `${res.pointProgress} / ${res.pointProgressMax}`;
+    }
+
+    const pct = res.pointProgressMax > 0
+      ? Math.min(100, Math.round((res.pointProgress / res.pointProgressMax) * 100))
+      : 0;
+    if (rewardsProgressWrap) rewardsProgressWrap.style.display = 'block';
+    if (rewardsProgressBar) {
+      rewardsProgressBar.style.width = `${pct}%`;
+      rewardsProgressBar.classList.toggle('done', Boolean(res.isCompleted));
+    }
+
+    if (rewardsRemainBadge) {
+      rewardsRemainBadge.style.display = 'inline-block';
+      rewardsRemainBadge.textContent = res.isCompleted ? 'Hoàn thành ✓' : `Còn ~${res.remainingSearches} lượt`;
+    }
+
+    if (res.isCompleted) {
+      rewardsInfo.textContent = 'Bạn đã hoàn thành chỉ tiêu tìm kiếm Desktop hôm nay!';
+    } else {
+      rewardsInfo.textContent = `Còn thiếu ${res.remainingPoints} điểm (~${res.remainingSearches} lượt tìm kiếm).`;
+    }
+  }
+
+  function requestRewardsStatus(live = false) {
+    if (refreshRewardsBtn) refreshRewardsBtn.disabled = true;
+    if (live && rewardsInfo) {
+      rewardsInfo.textContent = 'Đang kiểm tra trực tiếp từ rewards.bing.com/earn...';
+    }
+    chrome.runtime.sendMessage({ action: 'getRewardsStatus', live }, (response) => {
+      if (refreshRewardsBtn) refreshRewardsBtn.disabled = false;
+      if (chrome.runtime.lastError) {
+        renderRewardsStatus({ ok: false, reason: 'network_error', error: 'Không thể kết nối background.' });
+        return;
+      }
+      renderRewardsStatus(response);
+    });
+  }
+
   async function loadAllSettings() {
     try {
       const settings = await storageLoad([
+        'runMode',
         'tabsToOpen',
         'delayMode',
         'fixedDelaySeconds',
@@ -215,11 +293,19 @@ document.addEventListener('DOMContentLoaded', () => {
         'customTopicsSeeded',
       ]);
 
+      const runMode = ALLOWED_RUN_MODES.includes(settings.runMode) ? settings.runMode : 'auto_desktop';
+      runModeRadios.forEach((radio) => {
+        radio.checked = radio.value === runMode;
+      });
+      if (manualCountWrap) {
+        manualCountWrap.style.display = runMode === 'manual' ? 'block' : 'none';
+      }
+
       const tabsCount = Number.isInteger(settings.tabsToOpen) && settings.tabsToOpen >= MIN_TABS && settings.tabsToOpen <= MAX_TABS
         ? settings.tabsToOpen
         : 1;
       if (tabsToOpenInput) tabsToOpenInput.value = tabsCount;
-      updateManualButtonLabel(tabsCount);
+      updateRunModeUI(runMode, tabsCount);
 
       const selectedMode = ALLOWED_DELAY_MODES.includes(settings.delayMode) ? settings.delayMode : 'immediate';
       delayModeRadios.forEach((radio) => {
@@ -265,66 +351,27 @@ document.addEventListener('DOMContentLoaded', () => {
         updateCustomTopicsCount();
       }
     } catch (_err) {
-      updateManualButtonLabel(1);
+      updateRunModeUI('auto_desktop', 1);
     }
-  }
-
-  function renderRewardsStatus(res) {
-    if (!rewardsInfo) return;
-    if (!res || !res.ok) {
-      rewardsProgressWrap.style.display = 'none';
-      rewardsInfo.textContent = (res && res.error) ? res.error : 'Không thể kiểm tra Microsoft Rewards.';
-      if (openRewardsBtn) {
-        openRewardsBtn.style.display = res && res.reason === 'not_logged_in' ? 'block' : 'none';
-      }
-      runRemainingBtn.textContent = 'Chạy đủ Desktop';
-      return;
-    }
-
-    if (openRewardsBtn) openRewardsBtn.style.display = 'none';
-    const pct = res.pointProgressMax > 0
-      ? Math.min(100, Math.round((res.pointProgress / res.pointProgressMax) * 100))
-      : 0;
-    rewardsProgressWrap.style.display = 'block';
-    rewardsProgressBar.style.width = `${pct}%`;
-    rewardsProgressBar.classList.toggle('done', Boolean(res.isCompleted));
-
-    if (res.isCompleted) {
-      rewardsInfo.textContent = `Đã hoàn thành: ${res.pointProgress}/${res.pointProgressMax} điểm`;
-      runRemainingBtn.textContent = 'Desktop đã đủ chỉ tiêu ✓';
-    } else {
-      rewardsInfo.textContent = `Desktop: ${res.pointProgress}/${res.pointProgressMax} điểm (còn ~${res.remainingSearches} lượt)`;
-      runRemainingBtn.textContent = `Chạy đủ Desktop (+${res.remainingSearches} lượt)`;
-    }
-  }
-
-  function requestRewardsStatus() {
-    if (refreshRewardsBtn) refreshRewardsBtn.disabled = true;
-    chrome.runtime.sendMessage({ action: 'getRewardsStatus' }, (response) => {
-      if (refreshRewardsBtn) refreshRewardsBtn.disabled = false;
-      if (chrome.runtime.lastError) {
-        renderRewardsStatus({ ok: false, reason: 'network_error', error: 'Không thể kết nối background.' });
-        return;
-      }
-      renderRewardsStatus(response);
-    });
   }
 
   const updateUI = (status) => {
     if (status.isRunning) {
       statusDisplay.textContent = 'Đang chạy...';
-      runRemainingBtn.style.display = 'none';
+      statusDisplay.classList.add('running');
       startBtn.style.display = 'none';
       stopBtn.style.display = 'block';
       if (typeof status.openedTabs === 'number' && typeof status.totalTabs === 'number') {
         progressWrap.style.display = 'block';
         const pct = status.totalTabs > 0 ? Math.round((status.openedTabs / status.totalTabs) * 100) : 0;
         progressBar.style.width = `${pct}%`;
-        progressText.textContent = `${status.openedTabs}/${status.totalTabs}`;
+        progressText.textContent = status.totalTabs > 0
+          ? `${status.openedTabs}/${status.totalTabs}`
+          : 'Đang kiểm tra Rewards...';
       }
     } else {
       statusDisplay.textContent = 'Sẵn sàng';
-      runRemainingBtn.style.display = 'block';
+      statusDisplay.classList.remove('running');
       startBtn.style.display = 'block';
       stopBtn.style.display = 'none';
       progressWrap.style.display = 'none';
@@ -335,12 +382,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function requestStatus() {
     chrome.runtime.sendMessage({ action: 'getStatus' }, (response) => {
-      if (chrome.runtime.lastError) {
-        return;
-      }
-      if (!response || typeof response !== 'object') {
-        return;
-      }
+      if (chrome.runtime.lastError) return;
+      if (!response || typeof response !== 'object') return;
       updateUI(response);
     });
   }
@@ -348,9 +391,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initialize
   loadAllSettings().then(() => requestTrendingTopics(false));
   requestStatus();
-  requestRewardsStatus();
+  requestRewardsStatus(false);
 
-  // Poll every second while popup is open to handle service-worker inactivity
   const pollInterval = 1000;
   const pollId = setInterval(requestStatus, pollInterval);
   window.addEventListener('pagehide', () => clearInterval(pollId));
@@ -359,7 +401,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (msg && msg.type === 'status') {
       updateUI(msg);
       if (!msg.isRunning) {
-        requestRewardsStatus();
+        requestRewardsStatus(false);
       }
     }
   });
@@ -381,55 +423,15 @@ document.addEventListener('DOMContentLoaded', () => {
   if (refreshRewardsBtn) {
     refreshRewardsBtn.addEventListener('click', () => {
       clearNotice();
-      if (rewardsInfo) rewardsInfo.textContent = 'Đang kiểm tra lại...';
-      requestRewardsStatus();
+      requestRewardsStatus(true);
     });
   }
 
   if (openRewardsBtn) {
     openRewardsBtn.addEventListener('click', () => {
-      chrome.tabs.create({ url: 'https://rewards.bing.com/', active: true });
+      chrome.tabs.create({ url: 'https://rewards.bing.com/earn', active: true });
     });
   }
-
-  runRemainingBtn.addEventListener('click', () => {
-    clearNotice();
-    runRemainingBtn.disabled = true;
-    startBtn.disabled = true;
-    statusDisplay.textContent = 'Đang kiểm tra Rewards...';
-
-    chrome.runtime.sendMessage({ action: 'startRemainingDesktop' }, (response) => {
-      if (chrome.runtime.lastError) {
-        runRemainingBtn.disabled = false;
-        startBtn.disabled = false;
-        statusDisplay.textContent = 'Sẵn sàng';
-        showNotice('Không thể kết nối background service worker.', 'error');
-        return;
-      }
-
-      if (response && response.success) {
-        statusDisplay.textContent = `Bắt đầu (${response.totalTabs} lượt)...`;
-        window.close();
-        return;
-      }
-
-      runRemainingBtn.disabled = false;
-      startBtn.disabled = false;
-      statusDisplay.textContent = 'Sẵn sàng';
-
-      if (response && response.rewards) {
-        renderRewardsStatus(response.rewards);
-      } else if (response && response.reason) {
-        renderRewardsStatus({ ok: false, reason: response.reason, error: response.error });
-      }
-
-      if (response && response.alreadyCompleted) {
-        showNotice(response.message || 'Đã hoàn thành chỉ tiêu tìm kiếm Desktop hôm nay!', 'info');
-      } else {
-        showNotice((response && response.error) || 'Không thể chạy phiên tìm kiếm.', 'error');
-      }
-    });
-  });
 
   startBtn.addEventListener('click', () => {
     clearNotice();
@@ -441,7 +443,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (response && response.success) {
         startBtn.disabled = true;
-        runRemainingBtn.disabled = true;
         statusDisplay.textContent = 'Bắt đầu...';
         window.close();
       }
@@ -463,6 +464,14 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Tab 2: Quick Settings handlers
+  runModeRadios.forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      if (manualCountWrap) {
+        manualCountWrap.style.display = e.target.value === 'manual' ? 'block' : 'none';
+      }
+    });
+  });
+
   delayModeRadios.forEach((radio) => {
     radio.addEventListener('change', (e) => {
       if (fixedDelayWrap) {
@@ -473,15 +482,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (saveSettingsBtn) {
     saveSettingsBtn.addEventListener('click', async () => {
-      const tabsToOpen = parseStrictPositiveInt(tabsToOpenInput ? tabsToOpenInput.value : '');
-      let checkedMode = 'immediate';
-      delayModeRadios.forEach((radio) => {
-        if (radio.checked) checkedMode = radio.value;
+      let checkedRunMode = 'auto_desktop';
+      runModeRadios.forEach((radio) => {
+        if (radio.checked) checkedRunMode = radio.value;
       });
-      const delayMode = ALLOWED_DELAY_MODES.includes(checkedMode) ? checkedMode : 'immediate';
+      const runMode = ALLOWED_RUN_MODES.includes(checkedRunMode) ? checkedRunMode : 'auto_desktop';
+
+      const tabsToOpen = parseStrictPositiveInt(tabsToOpenInput ? tabsToOpenInput.value : '');
+      let checkedDelayMode = 'immediate';
+      delayModeRadios.forEach((radio) => {
+        if (radio.checked) checkedDelayMode = radio.value;
+      });
+      const delayMode = ALLOWED_DELAY_MODES.includes(checkedDelayMode) ? checkedDelayMode : 'immediate';
       const fixedDelaySeconds = parseStrictPositiveInt(fixedDelaySecondsInput ? fixedDelaySecondsInput.value : '');
 
-      if (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS) {
+      if (runMode === 'manual' && (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS)) {
         showNotice('Số lượt tìm kiếm không hợp lệ (1 đến 100).', 'error');
         return;
       }
@@ -494,12 +509,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const payload = {
-        tabsToOpen,
+        runMode,
         delayMode,
         useTrendingTopics: useTrendingCheckbox ? Boolean(useTrendingCheckbox.checked) : true,
         runInBackground: runInBackgroundCheckbox ? Boolean(runInBackgroundCheckbox.checked) : true,
         autoCloseTab: autoCloseTabCheckbox ? Boolean(autoCloseTabCheckbox.checked) : true,
       };
+      if (Number.isInteger(tabsToOpen) && tabsToOpen >= MIN_TABS && tabsToOpen <= MAX_TABS) {
+        payload.tabsToOpen = tabsToOpen;
+      }
       if (
         Number.isInteger(fixedDelaySeconds) &&
         fixedDelaySeconds >= MIN_FIXED_DELAY &&
@@ -510,7 +528,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         await storageSave(payload);
-        updateManualButtonLabel(tabsToOpen);
+        updateRunModeUI(runMode, payload.tabsToOpen || 1);
         showNotice('Đã lưu tùy chọn!', 'info');
       } catch (_err) {
         showNotice('Không thể lưu tùy chọn.', 'error');
