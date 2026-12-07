@@ -1,4 +1,5 @@
 const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
+const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
 const MIN_TABS = 1;
 const MAX_TABS = 100;
 const MIN_FIXED_DELAY = 1;
@@ -51,6 +52,13 @@ const UI = {
       fixedDelaySecondsInput: document.getElementById('fixedDelaySeconds'),
       runInBackgroundCheckbox: document.getElementById('runInBackground'),
       autoCloseTabCheckbox: document.getElementById('autoCloseTab'),
+      useTrendingTopicsCheckbox: document.getElementById('useTrendingTopics'),
+      trendingSourceCheckboxes: document.querySelectorAll('input[name="trendingSource"]'),
+      trendingCountBadge: document.getElementById('trendingCountBadge'),
+      trendingUpdatedAt: document.getElementById('trendingUpdatedAt'),
+      refreshTrendingBtn: document.getElementById('refreshTrendingBtn'),
+      copyTrendingBtn: document.getElementById('copyTrendingBtn'),
+      trendingPreviewList: document.getElementById('trendingPreviewList'),
       customTopicsArea: document.getElementById('customTopicsArea'),
       customTopicsCount: document.getElementById('customTopicsCount'),
       saveCustomTopicsBtn: document.getElementById('saveCustomTopics'),
@@ -126,6 +134,20 @@ const UI = {
       this.elements.autoCloseTabCheckbox.checked =
         typeof settings.autoCloseTab === 'boolean' ? settings.autoCloseTab : true;
     }
+    if (this.elements.useTrendingTopicsCheckbox) {
+      this.elements.useTrendingTopicsCheckbox.checked =
+        typeof settings.useTrendingTopics === 'boolean' ? settings.useTrendingTopics : true;
+    }
+
+    const activeSources = Array.isArray(settings.trendingSources) && settings.trendingSources.length > 0
+      ? settings.trendingSources.filter((id) => ALLOWED_TRENDING_SOURCES.includes(id))
+      : ALLOWED_TRENDING_SOURCES;
+    const effectiveSources = activeSources.length > 0 ? activeSources : ALLOWED_TRENDING_SOURCES;
+    if (this.elements.trendingSourceCheckboxes) {
+      this.elements.trendingSourceCheckboxes.forEach((cb) => {
+        cb.checked = effectiveSources.includes(cb.value);
+      });
+    }
 
     if (this.elements.runLogsTable) {
       this.renderLogs(Array.isArray(settings.runLogs) ? settings.runLogs : []);
@@ -193,7 +215,10 @@ const UI = {
     const autoCloseTab = this.elements.autoCloseTabCheckbox
       ? Boolean(this.elements.autoCloseTabCheckbox.checked)
       : true;
-    return { tabsToOpen, delayMode, fixedDelaySeconds, runInBackground, autoCloseTab };
+    const useTrendingTopics = this.elements.useTrendingTopicsCheckbox
+      ? Boolean(this.elements.useTrendingTopicsCheckbox.checked)
+      : true;
+    return { tabsToOpen, delayMode, fixedDelaySeconds, runInBackground, autoCloseTab, useTrendingTopics };
   },
 
   getCustomTopics() {
@@ -209,6 +234,58 @@ const UI = {
     if (!this.elements.customTopicsCount) return;
     const count = this.getCustomTopics().length;
     this.elements.customTopicsCount.textContent = `${count} chủ đề`;
+  },
+
+  getSelectedTrendingSources() {
+    if (!this.elements.trendingSourceCheckboxes) return ALLOWED_TRENDING_SOURCES.slice();
+    const selected = [];
+    this.elements.trendingSourceCheckboxes.forEach((cb) => {
+      if (cb.checked && ALLOWED_TRENDING_SOURCES.includes(cb.value)) {
+        selected.push(cb.value);
+      }
+    });
+    return selected;
+  },
+
+  renderTrendingPreview(data) {
+    const listEl = this.elements.trendingPreviewList;
+    const badgeEl = this.elements.trendingCountBadge;
+    const metaEl = this.elements.trendingUpdatedAt;
+    const topics = data && Array.isArray(data.topics) ? data.topics : [];
+
+    if (badgeEl) {
+      badgeEl.textContent = `${topics.length} từ khóa`;
+    }
+    if (metaEl) {
+      if (data && data.fetchedAt) {
+        const timeStr = new Date(data.fetchedAt).toLocaleString();
+        const sourceCount = Array.isArray(data.sourcesSucceeded) ? data.sourcesSucceeded.length : 0;
+        metaEl.textContent = data.staleFallback
+          ? `Đang dùng bản lưu tạm (${timeStr}) — không thể làm mới trực tuyến.`
+          : `Cập nhật lúc ${timeStr} (${sourceCount} nguồn thành công).`;
+      } else {
+        metaEl.textContent = (data && data.error) || 'Chưa tải được dữ liệu tin nóng hôm nay.';
+      }
+    }
+    if (!listEl) return;
+
+    while (listEl.firstChild) {
+      listEl.removeChild(listEl.firstChild);
+    }
+
+    if (topics.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'Chưa có từ khóa nào. Nhấn "Cập nhật tin hot ngay" để tải từ các trang báo.';
+      listEl.appendChild(li);
+      return;
+    }
+
+    const previewItems = topics.slice(0, 15);
+    for (const item of previewItems) {
+      const li = document.createElement('li');
+      li.textContent = String(item);
+      listEl.appendChild(li);
+    }
   },
 
   switchSection(targetLink) {
@@ -264,6 +341,8 @@ const Storage = {
  * App Module: The main controller that wires everything together.
  */
 const App = {
+  lastTrendingTopics: [],
+
   async init() {
     UI.init();
     this.bindEvents();
@@ -277,6 +356,8 @@ const App = {
         'fixedDelaySeconds',
         'runInBackground',
         'autoCloseTab',
+        'useTrendingTopics',
+        'trendingSources',
         'runLogs',
       ]);
       if (!settings.customTopicsSeeded && (!Array.isArray(settings.customTopics) || settings.customTopics.length === 0)) {
@@ -288,6 +369,7 @@ const App = {
         }
       }
       UI.populateSettings(settings);
+      this.loadTrendingPreview(false);
     } catch (error) {
       console.error('Failed to load settings:', error);
       UI.populateSettings({});
@@ -301,6 +383,17 @@ const App = {
     UI.elements.saveCustomTopicsBtn.addEventListener('click', this.handleSaveCustomTopics.bind(this));
     if (UI.elements.loadMockTopicsBtn) {
       UI.elements.loadMockTopicsBtn.addEventListener('click', this.handleLoadMockTopics.bind(this));
+    }
+    if (UI.elements.refreshTrendingBtn) {
+      UI.elements.refreshTrendingBtn.addEventListener('click', () => this.loadTrendingPreview(true));
+    }
+    if (UI.elements.copyTrendingBtn) {
+      UI.elements.copyTrendingBtn.addEventListener('click', this.handleCopyTrendingToCustom.bind(this));
+    }
+    if (UI.elements.trendingSourceCheckboxes) {
+      UI.elements.trendingSourceCheckboxes.forEach((cb) => {
+        cb.addEventListener('change', this.handleTrendingSourceChange.bind(this));
+      });
     }
     UI.elements.customTopicsArea.addEventListener('input', () => UI.updateTopicsCount());
     UI.elements.sidebarNav.addEventListener('click', this.handleSidebarNav.bind(this));
@@ -328,6 +421,7 @@ const App = {
       fixedDelaySeconds,
       runInBackground,
       autoCloseTab,
+      useTrendingTopics,
     } = UI.getGeneralSettings();
     if (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS) {
       return UI.showStatus('Số lượt tìm kiếm không hợp lệ (phải từ 1 đến 100).', 4000, true);
@@ -339,7 +433,7 @@ const App = {
       return UI.showStatus('Số giây delay không hợp lệ (phải từ 1 đến 25 giây).', 4000, true);
     }
 
-    const payload = { tabsToOpen, delayMode, runInBackground, autoCloseTab };
+    const payload = { tabsToOpen, delayMode, runInBackground, autoCloseTab, useTrendingTopics };
     if (
       Number.isInteger(fixedDelaySeconds) &&
       fixedDelaySeconds >= MIN_FIXED_DELAY &&
@@ -413,6 +507,69 @@ const App = {
     } catch (error) {
       console.error('Failed to save custom topics:', error);
       UI.showStatus('Không thể lưu danh sách chủ đề tùy chỉnh.', 4000, true);
+    }
+  },
+
+  loadTrendingPreview(forceRefresh = false) {
+    if (!chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') return;
+    if (UI.elements.refreshTrendingBtn) {
+      UI.elements.refreshTrendingBtn.disabled = true;
+    }
+    if (forceRefresh && UI.elements.trendingUpdatedAt) {
+      UI.elements.trendingUpdatedAt.textContent = 'Đang cập nhật tin nóng từ các trang báo...';
+    }
+
+    const action = forceRefresh ? 'refreshTrendingTopics' : 'getTrendingTopics';
+    const sourceIds = UI.getSelectedTrendingSources();
+    chrome.runtime.sendMessage({ action, sourceIds }, (response) => {
+      if (UI.elements.refreshTrendingBtn) {
+        UI.elements.refreshTrendingBtn.disabled = false;
+      }
+      if (chrome.runtime.lastError || !response) {
+        UI.renderTrendingPreview({ ok: false, topics: [], error: 'Không thể tải tin nóng hôm nay.' });
+        if (forceRefresh) {
+          UI.showStatus('Không thể cập nhật tin nóng.', 4000, true);
+        }
+        return;
+      }
+      this.lastTrendingTopics = Array.isArray(response.topics) ? response.topics.slice() : [];
+      UI.renderTrendingPreview(response);
+      if (forceRefresh) {
+        if (response.ok) {
+          UI.showStatus(`Đã cập nhật ${this.lastTrendingTopics.length} từ khóa hot hôm nay!`);
+        } else {
+          UI.showStatus(response.error || 'Không thể cập nhật tin nóng.', 4000, true);
+        }
+      }
+    });
+  },
+
+  async handleTrendingSourceChange(event) {
+    const selected = UI.getSelectedTrendingSources();
+    if (selected.length === 0) {
+      if (event && event.target) event.target.checked = true;
+      return UI.showStatus('Cần chọn ít nhất 1 nguồn tin tức.', 3000, true);
+    }
+    try {
+      await Storage.save({ trendingSources: selected });
+      this.loadTrendingPreview(true);
+    } catch (error) {
+      console.error('Failed to save trending sources:', error);
+      UI.showStatus('Không thể lưu lựa chọn nguồn tin.', 4000, true);
+    }
+  },
+
+  async handleCopyTrendingToCustom() {
+    if (!this.lastTrendingTopics || this.lastTrendingTopics.length === 0) {
+      return UI.showStatus('Chưa có từ khóa tin nóng để sao chép.', 3000, true);
+    }
+    UI.setCustomTopics(this.lastTrendingTopics.join('\n'));
+    try {
+      await Storage.save({ customTopics: this.lastTrendingTopics, customTopicsSeeded: true });
+      UI.showStatus(`Đã chép và lưu ${this.lastTrendingTopics.length} từ khóa tin nóng!`);
+    } catch (error) {
+      console.error('Failed to copy trending topics:', error);
+      UI.showStatus('Không thể lưu danh sách từ khóa.', 4000, true);
     }
   },
 

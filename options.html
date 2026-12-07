@@ -136,6 +136,61 @@
       padding: 24px;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
     }
+    .card + .card { margin-top: 18px; }
+    .source-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .source-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #334155;
+      margin: 0;
+      cursor: pointer;
+    }
+    .source-pill:has(input:checked) {
+      background: #f0fdfa;
+      border-color: #0f766e;
+      color: #0f766e;
+      font-weight: 600;
+    }
+    .source-pill input[type="checkbox"] {
+      accent-color: #0f766e;
+      margin: 0;
+    }
+    .trending-meta {
+      font-size: 12.5px;
+      color: #64748b;
+      margin-bottom: 10px;
+    }
+    .trending-list {
+      list-style: none;
+      margin: 12px 0 0;
+      padding: 0;
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .trending-list li {
+      padding: 5px 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: #1e293b;
+      line-height: 1.4;
+    }
     .form-group { margin-bottom: 22px; }
     .form-group:last-child { margin-bottom: 0; }
     label {
@@ -459,6 +514,13 @@
           <label>Tùy chọn tab tìm kiếm:</label>
           <div class="checkbox-group">
             <label class="checkbox-card">
+              <input type="checkbox" id="useTrendingTopics" checked>
+              <span>
+                <span class="checkbox-title">Tự động lấy chủ đề hot từ báo chí hôm nay</span>
+                <span class="checkbox-desc">Tự động cập nhật từ khóa xu hướng và tin mới mỗi ngày từ Google Trends, VnExpress, Tuổi Trẻ, Dân Trí và Google News.</span>
+              </span>
+            </label>
+            <label class="checkbox-card">
               <input type="checkbox" id="runInBackground" checked>
               <span>
                 <span class="checkbox-title">Mở tab chạy ngầm (không chuyển sang tab tìm kiếm)</span>
@@ -480,8 +542,29 @@
 
     <div id="topics" class="content-section">
       <div class="section-head">
-        <h1>Chủ đề tùy chỉnh</h1>
-        <p class="section-subtitle">Quản lý danh sách từ khóa riêng hoặc khôi phục 20 chủ đề mẫu tích hợp sẵn.</p>
+        <h1>Chủ đề tìm kiếm &amp; Tin hot hôm nay</h1>
+        <p class="section-subtitle">Tự động lấy từ khóa nóng mỗi ngày từ các trang tin uy tín hoặc quản lý danh sách tùy chỉnh của bạn.</p>
+      </div>
+      <div class="card">
+        <div class="form-group">
+          <div class="label-row">
+            <label>Tin nóng hôm nay (Tự động cập nhật)</label>
+            <span id="trendingCountBadge" class="topic-count-badge">0 từ khóa</span>
+          </div>
+          <div id="trendingUpdatedAt" class="trending-meta">Đang tải danh sách tin nóng...</div>
+          <div class="source-grid">
+            <label class="source-pill"><input type="checkbox" name="trendingSource" value="google_trends" checked> Google Trends VN</label>
+            <label class="source-pill"><input type="checkbox" name="trendingSource" value="vnexpress" checked> VnExpress</label>
+            <label class="source-pill"><input type="checkbox" name="trendingSource" value="tuoitre" checked> Tuổi Trẻ</label>
+            <label class="source-pill"><input type="checkbox" name="trendingSource" value="dantri" checked> Dân Trí</label>
+            <label class="source-pill"><input type="checkbox" name="trendingSource" value="google_news" checked> Google News VN</label>
+          </div>
+          <div class="button-row" style="margin-top: 0;">
+            <button id="refreshTrendingBtn" type="button">Cập nhật tin hot ngay</button>
+            <button id="copyTrendingBtn" type="button" class="btn-secondary">Chép vào danh sách tùy chỉnh</button>
+          </div>
+          <ul id="trendingPreviewList" class="trending-list"></ul>
+        </div>
       </div>
       <div class="card">
         <div class="form-group">
