@@ -22,5 +22,8 @@
   "permissions": [
     "storage"
   ],
+  "host_permissions": [
+    "https://rewards.bing.com/*"
+  ],
   "options_page": "options.html"
 }
