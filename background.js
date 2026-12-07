@@ -912,7 +912,7 @@ async function extractRewardsFromEarnPage() {
     return pick(true) || pick(false);
   };
 
-  const openDialogAndWait = async (btn, checkFn, timeoutMs = 4500) => {
+  const openDialogAndWait = async (btn, checkFn, timeoutMs = 5000, allowBodyFallback = false) => {
     if (!btn) return null;
     try {
       if (typeof btn.scrollIntoView === 'function') {
@@ -928,9 +928,20 @@ async function extractRewardsFromEarnPage() {
       if (existing) return existing;
     }
 
-    if (btn.getAttribute('aria-expanded') !== 'true' && typeof btn.click === 'function') {
-      btn.click();
-    }
+    let lastClickAt = 0;
+    const clickOnceIfClosed = () => {
+      if (
+        btn.getAttribute('aria-expanded') !== 'true' &&
+        !btn.disabled &&
+        getDialogs().length === 0 &&
+        typeof btn.click === 'function'
+      ) {
+        btn.click();
+        lastClickAt = Date.now();
+      }
+    };
+
+    clickOnceIfClosed();
 
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -938,6 +949,14 @@ async function extractRewardsFromEarnPage() {
       for (const dlg of getDialogs()) {
         const res = checkFn(dlg);
         if (res) return res;
+      }
+      if (allowBodyFallback) {
+        const bodyRes = checkFn(document.body);
+        if (bodyRes) return bodyRes;
+      }
+      // Retry click if Next.js SSR had not hydrated the click handler yet
+      if (Date.now() - lastClickAt >= 700) {
+        clickOnceIfClosed();
       }
     }
     return null;
@@ -1056,13 +1075,25 @@ async function extractRewardsFromEarnPage() {
   let desktop = findDesktopInRoot(document.body);
   let pbTriggerFound = false;
 
-  if (!desktop) {
-    const pbBtn = findReactAriaButton(/points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i, 120);
-    pbTriggerFound = Boolean(pbBtn);
-    if (pbBtn) {
-      desktop = await openDialogAndWait(pbBtn, findDesktopInRoot, 4500);
-      await closeDialogAndWait(1500);
+  const tryReadDesktopViaBreakdown = async () => {
+    let pbBtn = null;
+    const findDeadline = Date.now() + 3000;
+    while (Date.now() < findDeadline) {
+      pbBtn = findReactAriaButton(/points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i, 120);
+      if (pbBtn && !pbBtn.disabled) break;
+      const direct = findDesktopInRoot(document.body);
+      if (direct) return direct;
+      await sleepLocal(200);
     }
+    pbTriggerFound = pbTriggerFound || Boolean(pbBtn);
+    if (!pbBtn) return null;
+    const found = await openDialogAndWait(pbBtn, findDesktopInRoot, 5000, true);
+    await closeDialogAndWait(1500);
+    return found;
+  };
+
+  if (!desktop) {
+    desktop = await tryReadDesktopViaBreakdown();
   }
   if (!desktop) desktopSource = 'none';
 
@@ -1129,6 +1160,12 @@ async function extractRewardsFromEarnPage() {
     }
   }
   if (!dailySet) dailySource = 'none';
+
+  // Second-chance Desktop read after Daily Set confirms client-side React hydration
+  if (!desktop) {
+    desktop = await tryReadDesktopViaBreakdown();
+    if (desktop) desktopSource = 'dom_retry';
+  }
 
   // Phase C: Keep earning (point-giving <a> cards only)
   let keepEarning = null;
@@ -2493,11 +2530,10 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         }
       }
 
-      // Guard: if Desktop search cap wasn't readable and nothing ran, leave tab open for inspection
+      // Guard: if Desktop search cap wasn't readable and nothing ran, leave tab open quietly
       if (rewards.pointProgressMax === 0 && executedTopics.length === 0) {
         keepTabOpenForLogin = true;
         console.warn('[Rewards Helper] Could not read Desktop search quota (diag):', rewards.diag || {});
-        await chrome.tabs.update(tabId, { active: true }).catch(() => {});
         break;
       }
 

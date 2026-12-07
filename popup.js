@@ -356,7 +356,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (openRewardsBtn) openRewardsBtn.style.display = 'none';
     if (rewardsScore) {
-      rewardsScore.textContent = `${res.pointProgress} / ${res.pointProgressMax}`;
+      rewardsScore.textContent = res.pointProgressMax > 0
+        ? `${res.pointProgress} / ${res.pointProgressMax}`
+        : '-- / --';
     }
 
     const pct = res.pointProgressMax > 0
