@@ -40,6 +40,9 @@ document.addEventListener('DOMContentLoaded', () => {
           // console.error(chrome.runtime.lastError.message);
           return;
       }
+      if (!response || typeof response !== 'object') {
+        return;
+      }
       updateUI(response);
     });
   }
@@ -51,8 +54,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const pollInterval = 1000; // ms
   const pollId = setInterval(requestStatus, pollInterval);
 
-  // Clear polling when popup unloads
-  window.addEventListener('unload', () => clearInterval(pollId));
+  // Clear polling when popup closes
+  window.addEventListener('pagehide', () => clearInterval(pollId));
 
   // Listen for live status updates from background
   chrome.runtime.onMessage.addListener((msg) => {
