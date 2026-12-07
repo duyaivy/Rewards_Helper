@@ -1,3 +1,17 @@
+const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
+const MIN_TABS = 1;
+const MAX_TABS = 100;
+const MIN_FIXED_DELAY = 1;
+const MAX_FIXED_DELAY = 25;
+const MAX_UPLOAD_FILE_BYTES = 1024 * 1024;
+const MAX_CUSTOM_TOPICS = 5000;
+
+function parseStrictPositiveInt(rawValue) {
+  const trimmed = String(rawValue ?? '').trim();
+  if (!/^\d+$/.test(trimmed)) return NaN;
+  return Number(trimmed);
+}
+
 /**
  * UI Module: Handles all DOM interactions and UI state.
  */
@@ -25,13 +39,16 @@ const UI = {
     };
   },
 
-  showStatus(message, duration = 3000) {
-    this.elements.statusDiv.textContent = message;
-    this.elements.statusDiv.style.display = 'block';
-    clearTimeout(this.elements.statusDiv.timeoutId);
-    this.elements.statusDiv.timeoutId = setTimeout(() => {
-      this.elements.statusDiv.style.display = 'none';
-      this.elements.statusDiv.textContent = '';
+  showStatus(message, duration = 3000, isError = false) {
+    const statusDiv = this.elements.statusDiv;
+    statusDiv.textContent = message;
+    statusDiv.classList.toggle('error', Boolean(isError));
+    statusDiv.style.display = 'block';
+    clearTimeout(statusDiv.timeoutId);
+    statusDiv.timeoutId = setTimeout(() => {
+      statusDiv.style.display = 'none';
+      statusDiv.classList.remove('error');
+      statusDiv.textContent = '';
     }, duration);
   },
 
@@ -52,82 +69,143 @@ const UI = {
       this.elements.customTopicsArea.placeholder = 'Nhập mỗi chủ đề trên một dòng...\nVí dụ:\nLịch sử Việt Nam\nCông thức nấu ăn';
     }
 
-    if (settings.tabsToOpen) this.elements.tabsToOpenInput.value = settings.tabsToOpen;
-    if (settings.fixedDelaySeconds) this.elements.fixedDelaySecondsInput.value = settings.fixedDelaySeconds;
-    
-    const selectedMode = settings.delayMode || 'immediate';
-    const radio = document.querySelector(`input[name="delayMode"][value="${selectedMode}"]`);
-    if (radio) radio.checked = true;
+    if (Number.isInteger(settings.tabsToOpen) && settings.tabsToOpen >= MIN_TABS && settings.tabsToOpen <= MAX_TABS) {
+      this.elements.tabsToOpenInput.value = settings.tabsToOpen;
+    }
+    if (
+      Number.isInteger(settings.fixedDelaySeconds) &&
+      settings.fixedDelaySeconds >= MIN_FIXED_DELAY &&
+      settings.fixedDelaySeconds <= MAX_FIXED_DELAY
+    ) {
+      this.elements.fixedDelaySecondsInput.value = settings.fixedDelaySeconds;
+    }
+
+    const selectedMode = ALLOWED_DELAY_MODES.includes(settings.delayMode)
+      ? settings.delayMode
+      : 'immediate';
+    this.elements.delayModeRadios.forEach((radio) => {
+      radio.checked = radio.value === selectedMode;
+    });
 
     this.elements.fixedDelaySettingDiv.style.display = selectedMode === 'fixed' ? 'block' : 'none';
-    // scheduleTime removed — scheduling is no longer supported
 
-    // Render run logs if provided
-    if (this.elements.runLogsTable && settings.runLogs && Array.isArray(settings.runLogs)) {
-      this.renderLogs(settings.runLogs);
+    if (this.elements.runLogsTable) {
+      this.renderLogs(Array.isArray(settings.runLogs) ? settings.runLogs : []);
     }
   },
 
   renderLogs(logs) {
     const tbody = this.elements.runLogsTable;
-    tbody.innerHTML = '';
-    if (!logs || logs.length === 0) {
+    if (!tbody) return;
+
+    while (tbody.firstChild) {
+      tbody.removeChild(tbody.firstChild);
+    }
+
+    if (!Array.isArray(logs) || logs.length === 0) {
       const tr = document.createElement('tr');
-      tr.innerHTML = '<td colspan="3" style="padding:8px; color:#666">Không có nhật ký trong 7 ngày.</td>';
+      const td = document.createElement('td');
+      td.colSpan = 3;
+      td.style.padding = '8px';
+      td.style.color = '#666';
+      td.textContent = 'Không có nhật ký trong 7 ngày.';
+      tr.appendChild(td);
       tbody.appendChild(tr);
       return;
     }
 
     // Sort logs descending by time
-    const sorted = logs.slice().sort((a,b) => b.time - a.time);
+    const sorted = logs.slice().sort((a, b) => (b?.time || 0) - (a?.time || 0));
     for (const entry of sorted) {
       const tr = document.createElement('tr');
-      const date = new Date(entry.time).toLocaleString();
-      const topics = (entry.topics || []).join(', ');
-      tr.innerHTML = `<td style="padding:6px; border-bottom:1px solid #f0f0f0">${date}</td><td style="padding:6px; border-bottom:1px solid #f0f0f0">${entry.count}</td><td style="padding:6px; border-bottom:1px solid #f0f0f0">${topics}</td>`;
+
+      const dateTd = document.createElement('td');
+      dateTd.style.padding = '6px';
+      dateTd.style.borderBottom = '1px solid #f0f0f0';
+      dateTd.textContent = entry && entry.time ? new Date(entry.time).toLocaleString() : '';
+
+      const countTd = document.createElement('td');
+      countTd.style.padding = '6px';
+      countTd.style.borderBottom = '1px solid #f0f0f0';
+      countTd.textContent = String(entry && typeof entry.count === 'number' ? entry.count : 0);
+
+      const topicsTd = document.createElement('td');
+      topicsTd.style.padding = '6px';
+      topicsTd.style.borderBottom = '1px solid #f0f0f0';
+      topicsTd.textContent = entry && Array.isArray(entry.topics) ? entry.topics.join(', ') : '';
+
+      tr.appendChild(dateTd);
+      tr.appendChild(countTd);
+      tr.appendChild(topicsTd);
       tbody.appendChild(tr);
     }
   },
 
   getGeneralSettings() {
-    const tabsToOpen = parseInt(this.elements.tabsToOpenInput.value, 10);
-    const delayMode = document.querySelector('input[name="delayMode"]:checked').value;
-    const fixedDelaySeconds = parseInt(this.elements.fixedDelaySecondsInput.value, 10);
+    const tabsToOpen = parseStrictPositiveInt(this.elements.tabsToOpenInput.value);
+    let checkedValue = 'immediate';
+    this.elements.delayModeRadios.forEach((radio) => {
+      if (radio.checked) checkedValue = radio.value;
+    });
+    const delayMode = ALLOWED_DELAY_MODES.includes(checkedValue) ? checkedValue : 'immediate';
+    const fixedDelaySeconds = parseStrictPositiveInt(this.elements.fixedDelaySecondsInput.value);
     return { tabsToOpen, delayMode, fixedDelaySeconds };
   },
 
   getCustomTopics() {
-    return this.elements.customTopicsArea.value.split('\n').map(t => t.trim()).filter(t => t !== '');
+    return this.elements.customTopicsArea.value.split(/\r?\n/).map((t) => t.trim()).filter((t) => t !== '');
   },
+
   setCustomTopics(text) {
     this.elements.customTopicsArea.value = text;
   },
 
   switchSection(targetLink) {
     const sectionId = targetLink.getAttribute('data-section');
-    this.elements.navLinks.forEach(link => link.classList.remove('active'));
+    this.elements.navLinks.forEach((link) => link.classList.remove('active'));
     targetLink.classList.add('active');
-    this.elements.contentSections.forEach(section => {
+    this.elements.contentSections.forEach((section) => {
       section.classList.toggle('active', section.id === sectionId);
     });
   },
 };
 
 /**
- * Storage Module: Handles communication with chrome.storage and background script.
+ * Storage Module: Handles chrome.storage.local operations with lastError checks.
  */
 const Storage = {
   load(keys) {
-    return new Promise(resolve => chrome.storage.local.get(keys, resolve));
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.get(keys, (result) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        resolve(result || {});
+      });
+    });
   },
   save(settings) {
-    return new Promise(resolve => chrome.storage.local.set(settings, resolve));
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.set(settings, () => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        resolve();
+      });
+    });
   },
   remove(key) {
-    return new Promise(resolve => chrome.storage.local.remove(key, resolve));
-  },
-  sendMessage(message) {
-    chrome.runtime.sendMessage(message);
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.remove(key, () => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        resolve();
+      });
+    });
   },
 };
 
@@ -139,8 +217,14 @@ const App = {
     UI.init();
     this.bindEvents();
     UI.displayVersionAndSignature();
-    const settings = await Storage.load(['customTopics', 'tabsToOpen', 'delayMode', 'fixedDelaySeconds', 'runLogs']);
-    UI.populateSettings(settings);
+    try {
+      const settings = await Storage.load(['customTopics', 'tabsToOpen', 'delayMode', 'fixedDelaySeconds', 'runLogs']);
+      UI.populateSettings(settings);
+    } catch (error) {
+      console.error('Failed to load settings:', error);
+      UI.populateSettings({});
+      UI.showStatus('Không thể tải cài đặt từ bộ nhớ.', 4000, true);
+    }
   },
 
   bindEvents() {
@@ -148,7 +232,7 @@ const App = {
     UI.elements.fileInput.addEventListener('change', this.handleFileSelect.bind(this));
     UI.elements.saveCustomTopicsBtn.addEventListener('click', this.handleSaveCustomTopics.bind(this));
     UI.elements.sidebarNav.addEventListener('click', this.handleSidebarNav.bind(this));
-    UI.elements.delayModeRadios.forEach(radio => {
+    UI.elements.delayModeRadios.forEach((radio) => {
       radio.addEventListener('change', (e) => {
         UI.elements.fixedDelaySettingDiv.style.display = e.target.value === 'fixed' ? 'block' : 'none';
       });
@@ -167,54 +251,112 @@ const App = {
 
   async handleSaveGeneral() {
     const { tabsToOpen, delayMode, fixedDelaySeconds } = UI.getGeneralSettings();
-    if (tabsToOpen < 1 || tabsToOpen > 100) { // Increased max to 100 as in HTML
-      return UI.showStatus('Số lượt tìm kiếm không hợp lệ (phải từ 1 đến 100).', 4000);
+    if (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS) {
+      return UI.showStatus('Số lượt tìm kiếm không hợp lệ (phải từ 1 đến 100).', 4000, true);
     }
-    if (delayMode === 'fixed' && fixedDelaySeconds < 1) {
-      return UI.showStatus('Số giây delay không hợp lệ (phải lớn hơn 0).', 4000);
+    if (
+      delayMode === 'fixed' &&
+      (!Number.isInteger(fixedDelaySeconds) || fixedDelaySeconds < MIN_FIXED_DELAY || fixedDelaySeconds > MAX_FIXED_DELAY)
+    ) {
+      return UI.showStatus('Số giây delay không hợp lệ (phải từ 1 đến 25 giây).', 4000, true);
     }
-    await Storage.save({ tabsToOpen, delayMode, fixedDelaySeconds });
-    UI.showStatus('Đã lưu cài đặt chung!');
+
+    const payload = { tabsToOpen, delayMode };
+    if (
+      Number.isInteger(fixedDelaySeconds) &&
+      fixedDelaySeconds >= MIN_FIXED_DELAY &&
+      fixedDelaySeconds <= MAX_FIXED_DELAY
+    ) {
+      payload.fixedDelaySeconds = fixedDelaySeconds;
+    }
+
+    try {
+      await Storage.save(payload);
+      UI.showStatus('Đã lưu cài đặt chung!');
+    } catch (error) {
+      console.error('Failed to save general settings:', error);
+      UI.showStatus('Không thể lưu cài đặt chung. Vui lòng thử lại.', 4000, true);
+    }
   },
 
-  handleFileSelect(event) { // FileReader API is event-based, so async/await isn't directly applicable here.
-    const file = event.target.files[0];
-    if (!file || !file.name.endsWith('.txt')) {
-      return UI.showStatus('Vui lòng chọn một tệp .txt.', 3000);
+  handleFileSelect(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    if (!file || !file.name.toLowerCase().endsWith('.txt')) {
+      input.value = '';
+      return UI.showStatus('Vui lòng chọn một tệp .txt.', 3000, true);
     }
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
+      input.value = '';
+      return UI.showStatus('Tệp quá lớn (tối đa 1 MB).', 4000, true);
+    }
+
     const reader = new FileReader();
-    reader.onload = async (e) => { // Make the onload handler async
-      const topics = e.target.result.split(/\r?\n/).filter(line => line.trim() !== '');
-      if (topics.length > 0) {
+    reader.onload = async (e) => {
+      try {
+        const topics = String(e.target.result || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line !== '');
+        if (topics.length === 0) {
+          UI.showStatus('Tệp không có nội dung hoặc định dạng không đúng.', 3000, true);
+          return;
+        }
+        if (topics.length > MAX_CUSTOM_TOPICS) {
+          UI.showStatus(`Số lượng chủ đề vượt quá giới hạn (tối đa ${MAX_CUSTOM_TOPICS} chủ đề).`, 4000, true);
+          return;
+        }
+        await Storage.save({ customTopics: topics });
         UI.setCustomTopics(topics.join('\n'));
-        await this.handleSaveCustomTopics(); // Await the save operation
         UI.showStatus(`Đã tải lên ${topics.length} chủ đề từ tệp.`, 4000);
-      } else {
-        UI.showStatus('Tệp không có nội dung hoặc định dạng không đúng.', 3000);
+      } catch (error) {
+        console.error('Failed to save uploaded custom topics:', error);
+        UI.showStatus('Không thể lưu danh sách chủ đề từ tệp.', 4000, true);
+      } finally {
+        input.value = '';
       }
     };
-    reader.onerror = () => UI.showStatus('Đã xảy ra lỗi khi đọc tệp.', 3000);
+    reader.onerror = () => {
+      input.value = '';
+      UI.showStatus('Đã xảy ra lỗi khi đọc tệp.', 3000, true);
+    };
     reader.readAsText(file);
   },
 
   async handleSaveCustomTopics() {
     const topics = UI.getCustomTopics();
-    await Storage.save({ customTopics: topics });
-    UI.showStatus('Danh sách chủ đề tùy chỉnh đã được lưu.');
+    if (topics.length > MAX_CUSTOM_TOPICS) {
+      return UI.showStatus(`Số lượng chủ đề vượt quá giới hạn (tối đa ${MAX_CUSTOM_TOPICS} chủ đề).`, 4000, true);
+    }
+    try {
+      await Storage.save({ customTopics: topics });
+      UI.showStatus('Danh sách chủ đề tùy chỉnh đã được lưu.');
+    } catch (error) {
+      console.error('Failed to save custom topics:', error);
+      UI.showStatus('Không thể lưu danh sách chủ đề tùy chỉnh.', 4000, true);
+    }
   },
 
   async handleClearLogs() {
-    await Storage.save({ runLogs: [] });
-    UI.showStatus('Đã xóa nhật ký.');
-    if (UI.elements.runLogsTable) UI.renderLogs([]);
+    try {
+      await Storage.save({ runLogs: [] });
+      UI.showStatus('Đã xóa nhật ký.');
+      if (UI.elements.runLogsTable) UI.renderLogs([]);
+    } catch (error) {
+      console.error('Failed to clear logs:', error);
+      UI.showStatus('Không thể xóa nhật ký.', 4000, true);
+    }
   },
 
   async handleResetSeenTopics() {
-    // Remove seenTopics from storage
-    await Storage.remove('seenTopics');
-    UI.showStatus('Đã đặt lại danh sách chủ đề đã dùng.');
+    try {
+      await Storage.remove('seenTopics');
+      UI.showStatus('Đã đặt lại danh sách chủ đề đã dùng.');
+    } catch (error) {
+      console.error('Failed to reset seen topics:', error);
+      UI.showStatus('Không thể đặt lại danh sách chủ đề đã dùng.', 4000, true);
+    }
   },
-  
 };
 
 document.addEventListener('DOMContentLoaded', () => {
