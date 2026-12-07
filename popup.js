@@ -1,3 +1,64 @@
+const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
+const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
+const MIN_TABS = 1;
+const MAX_TABS = 100;
+const MIN_FIXED_DELAY = 1;
+const MAX_FIXED_DELAY = 25;
+const MAX_CUSTOM_TOPICS = 5000;
+
+const DEFAULT_CUSTOM_TOPICS = [
+  'Thời tiết Hà Nội hôm nay',
+  'Giá vàng SJC mới nhất',
+  'Lịch thi đấu bóng đá Ngoại Hạng Anh',
+  'Cách nấu phở bò chuẩn vị Hà Nội',
+  'Tin tức công nghệ AI mới nhất',
+  'Top địa điểm du lịch Đà Lạt đẹp',
+  'Tỷ giá USD ngân hàng hôm nay',
+  'Hướng dẫn pha cà phê phin ngon',
+  'Lịch sử các triều đại Việt Nam',
+  'Mẹo tối ưu pin laptop Windows',
+  'Phim chiếu rạp hay nhất tháng này',
+  'Cách trồng cây trầu bà thủy sinh',
+  'Công thức làm bánh mì tại nhà',
+  'Kinh nghiệm du lịch Phú Quốc tự túc',
+  'Lợi ích của việc chạy bộ mỗi sáng',
+  'Các phím tắt hữu ích trên Chrome',
+  'Sách hay nên đọc về tài chính cá nhân',
+  'Cách chọn bàn phím cơ cho người mới',
+  'Những kỳ quan thiên nhiên thế giới',
+  'Món ăn ngon đặc sản miền Trung',
+];
+
+function parseStrictPositiveInt(rawValue) {
+  const trimmed = String(rawValue ?? '').trim();
+  if (!/^\d+$/.test(trimmed)) return NaN;
+  return Number(trimmed);
+}
+
+function storageLoad(keys) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(keys, (result) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      resolve(result || {});
+    });
+  });
+}
+
+function storageSave(data) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.set(data, () => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const runRemainingBtn = document.getElementById('runRemainingBtn');
   const startBtn = document.getElementById('startBtn');
@@ -14,26 +75,198 @@ document.addEventListener('DOMContentLoaded', () => {
   const openRewardsBtn = document.getElementById('openRewardsBtn');
   const popupNotice = document.getElementById('popupNotice');
 
-  function showNotice(message, type = 'info') {
+  const tabButtons = document.querySelectorAll('.popup-tab-btn[data-tab]');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+
+  // Settings tab elements
+  const tabsToOpenInput = document.getElementById('popupTabsToOpen');
+  const delayModeRadios = document.querySelectorAll('input[name="popupDelayMode"]');
+  const fixedDelayWrap = document.getElementById('popupFixedDelayWrap');
+  const fixedDelaySecondsInput = document.getElementById('popupFixedDelaySeconds');
+  const useTrendingCheckbox = document.getElementById('popupUseTrendingTopics');
+  const runInBackgroundCheckbox = document.getElementById('popupRunInBackground');
+  const autoCloseTabCheckbox = document.getElementById('popupAutoCloseTab');
+  const saveSettingsBtn = document.getElementById('popupSaveSettingsBtn');
+
+  // Topics & Trending tab elements
+  const trendingSourceCheckboxes = document.querySelectorAll('input[name="popupTrendingSource"]');
+  const refreshTrendingBtn = document.getElementById('popupRefreshTrendingBtn');
+  const trendingBadge = document.getElementById('popupTrendingBadge');
+  const trendingList = document.getElementById('popupTrendingList');
+  const customTopicsArea = document.getElementById('popupCustomTopicsArea');
+  const customCountBadge = document.getElementById('popupCustomCount');
+  const saveTopicsBtn = document.getElementById('popupSaveTopicsBtn');
+  const loadMockBtn = document.getElementById('popupLoadMockBtn');
+
+  let noticeTimer = null;
+
+  function showNotice(message, type = 'info', duration = 3500) {
     if (!popupNotice) return;
     popupNotice.textContent = message;
     popupNotice.className = `notice ${type}`;
+    clearTimeout(noticeTimer);
+    if (duration > 0) {
+      noticeTimer = setTimeout(() => {
+        clearNotice();
+      }, duration);
+    }
   }
 
   function clearNotice() {
     if (!popupNotice) return;
+    clearTimeout(noticeTimer);
     popupNotice.textContent = '';
     popupNotice.className = 'notice';
   }
 
-  function updateManualButtonLabel() {
-    chrome.storage.local.get({ tabsToOpen: 1 }, (data) => {
-      if (chrome.runtime.lastError) return;
-      const count = typeof data.tabsToOpen === 'number' && Number.isInteger(data.tabsToOpen) && data.tabsToOpen >= 1
-        ? data.tabsToOpen
-        : 1;
-      startBtn.textContent = `Chạy thủ công (${count} lượt)`;
+  function switchTab(tabName) {
+    tabButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
     });
+    tabPanels.forEach((panel) => {
+      panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+    });
+  }
+
+  function updateManualButtonLabel(count) {
+    const safeCount = Number.isInteger(count) && count >= MIN_TABS && count <= MAX_TABS ? count : 1;
+    startBtn.textContent = `Chạy thủ công (${safeCount} lượt)`;
+  }
+
+  function getCustomTopicsList() {
+    if (!customTopicsArea) return [];
+    return customTopicsArea.value.split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+  }
+
+  function updateCustomTopicsCount() {
+    if (!customCountBadge) return;
+    customCountBadge.textContent = `${getCustomTopicsList().length} chủ đề`;
+  }
+
+  function getSelectedTrendingSources() {
+    const selected = [];
+    trendingSourceCheckboxes.forEach((cb) => {
+      if (cb.checked && ALLOWED_TRENDING_SOURCES.includes(cb.value)) {
+        selected.push(cb.value);
+      }
+    });
+    return selected;
+  }
+
+  function renderTrendingList(data) {
+    const topics = data && Array.isArray(data.topics) ? data.topics : [];
+    if (trendingBadge) {
+      trendingBadge.textContent = `${topics.length} từ khóa`;
+    }
+    if (!trendingList) return;
+
+    while (trendingList.firstChild) {
+      trendingList.removeChild(trendingList.firstChild);
+    }
+
+    if (topics.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = (data && data.error) || 'Chưa có từ khóa. Nhấn "Cập nhật tin hot ngay".';
+      trendingList.appendChild(li);
+      return;
+    }
+
+    const preview = topics.slice(0, 8);
+    for (const topic of preview) {
+      const li = document.createElement('li');
+      li.textContent = String(topic);
+      trendingList.appendChild(li);
+    }
+  }
+
+  function requestTrendingTopics(forceRefresh = false) {
+    if (refreshTrendingBtn) refreshTrendingBtn.disabled = true;
+    const action = forceRefresh ? 'refreshTrendingTopics' : 'getTrendingTopics';
+    const sourceIds = getSelectedTrendingSources();
+    chrome.runtime.sendMessage({ action, sourceIds }, (response) => {
+      if (refreshTrendingBtn) refreshTrendingBtn.disabled = false;
+      if (chrome.runtime.lastError || !response) {
+        renderTrendingList({ topics: [], error: 'Không thể tải tin nóng.' });
+        if (forceRefresh) showNotice('Không thể cập nhật tin nóng.', 'error');
+        return;
+      }
+      renderTrendingList(response);
+      if (forceRefresh) {
+        if (response.ok) {
+          showNotice(`Đã cập nhật ${response.topics.length} từ khóa hot hôm nay!`, 'info');
+        } else {
+          showNotice(response.error || 'Không thể cập nhật tin nóng.', 'error');
+        }
+      }
+    });
+  }
+
+  async function loadAllSettings() {
+    try {
+      const settings = await storageLoad([
+        'tabsToOpen',
+        'delayMode',
+        'fixedDelaySeconds',
+        'runInBackground',
+        'autoCloseTab',
+        'useTrendingTopics',
+        'trendingSources',
+        'customTopics',
+        'customTopicsSeeded',
+      ]);
+
+      const tabsCount = Number.isInteger(settings.tabsToOpen) && settings.tabsToOpen >= MIN_TABS && settings.tabsToOpen <= MAX_TABS
+        ? settings.tabsToOpen
+        : 1;
+      if (tabsToOpenInput) tabsToOpenInput.value = tabsCount;
+      updateManualButtonLabel(tabsCount);
+
+      const selectedMode = ALLOWED_DELAY_MODES.includes(settings.delayMode) ? settings.delayMode : 'immediate';
+      delayModeRadios.forEach((radio) => {
+        radio.checked = radio.value === selectedMode;
+      });
+      if (fixedDelayWrap) {
+        fixedDelayWrap.style.display = selectedMode === 'fixed' ? 'block' : 'none';
+      }
+      if (fixedDelaySecondsInput) {
+        const delaySec = Number.isInteger(settings.fixedDelaySeconds) &&
+          settings.fixedDelaySeconds >= MIN_FIXED_DELAY &&
+          settings.fixedDelaySeconds <= MAX_FIXED_DELAY
+          ? settings.fixedDelaySeconds
+          : 5;
+        fixedDelaySecondsInput.value = delaySec;
+      }
+
+      if (useTrendingCheckbox) {
+        useTrendingCheckbox.checked = typeof settings.useTrendingTopics === 'boolean' ? settings.useTrendingTopics : true;
+      }
+      if (runInBackgroundCheckbox) {
+        runInBackgroundCheckbox.checked = typeof settings.runInBackground === 'boolean' ? settings.runInBackground : true;
+      }
+      if (autoCloseTabCheckbox) {
+        autoCloseTabCheckbox.checked = typeof settings.autoCloseTab === 'boolean' ? settings.autoCloseTab : true;
+      }
+
+      const activeSources = Array.isArray(settings.trendingSources) && settings.trendingSources.length > 0
+        ? settings.trendingSources.filter((id) => ALLOWED_TRENDING_SOURCES.includes(id))
+        : ALLOWED_TRENDING_SOURCES;
+      const effectiveSources = activeSources.length > 0 ? activeSources : ALLOWED_TRENDING_SOURCES;
+      trendingSourceCheckboxes.forEach((cb) => {
+        cb.checked = effectiveSources.includes(cb.value);
+      });
+
+      let customList = Array.isArray(settings.customTopics) ? settings.customTopics : null;
+      if (!settings.customTopicsSeeded && (!customList || customList.length === 0)) {
+        customList = DEFAULT_CUSTOM_TOPICS.slice();
+        storageSave({ customTopics: customList, customTopicsSeeded: true }).catch(() => {});
+      }
+      if (customTopicsArea) {
+        customTopicsArea.value = Array.isArray(customList) ? customList.join('\n') : '';
+        updateCustomTopicsCount();
+      }
+    } catch (_err) {
+      updateManualButtonLabel(1);
+    }
   }
 
   function renderRewardsStatus(res) {
@@ -77,7 +310,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Update UI based on the extension's current state
   const updateUI = (status) => {
     if (status.isRunning) {
       statusDisplay.textContent = 'Đang chạy...';
@@ -101,7 +333,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  // Get initial status when popup opens
   function requestStatus() {
     chrome.runtime.sendMessage({ action: 'getStatus' }, (response) => {
       if (chrome.runtime.lastError) {
@@ -114,18 +345,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  updateManualButtonLabel();
+  // Initialize
+  loadAllSettings().then(() => requestTrendingTopics(false));
   requestStatus();
   requestRewardsStatus();
 
   // Poll every second while popup is open to handle service-worker inactivity
   const pollInterval = 1000;
   const pollId = setInterval(requestStatus, pollInterval);
-
-  // Clear polling when popup closes
   window.addEventListener('pagehide', () => clearInterval(pollId));
 
-  // Listen for live status updates from background
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === 'status') {
       updateUI(msg);
@@ -135,7 +364,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // --- Event Listeners ---
+  // Tab navigation
+  tabButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetTab = btn.getAttribute('data-tab');
+      if (targetTab) switchTab(targetTab);
+    });
+  });
+
+  // Open full Dashboard (options.html)
+  optionsBtn.addEventListener('click', () => {
+    chrome.runtime.openOptionsPage();
+  });
+
+  // Rewards controls
   if (refreshRewardsBtn) {
     refreshRewardsBtn.addEventListener('click', () => {
       clearNotice();
@@ -149,10 +391,6 @@ document.addEventListener('DOMContentLoaded', () => {
       chrome.tabs.create({ url: 'https://rewards.bing.com/', active: true });
     });
   }
-
-  optionsBtn.addEventListener('click', () => {
-    chrome.runtime.openOptionsPage();
-  });
 
   runRemainingBtn.addEventListener('click', () => {
     clearNotice();
@@ -223,4 +461,117 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   });
+
+  // Tab 2: Quick Settings handlers
+  delayModeRadios.forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      if (fixedDelayWrap) {
+        fixedDelayWrap.style.display = e.target.value === 'fixed' ? 'block' : 'none';
+      }
+    });
+  });
+
+  if (saveSettingsBtn) {
+    saveSettingsBtn.addEventListener('click', async () => {
+      const tabsToOpen = parseStrictPositiveInt(tabsToOpenInput ? tabsToOpenInput.value : '');
+      let checkedMode = 'immediate';
+      delayModeRadios.forEach((radio) => {
+        if (radio.checked) checkedMode = radio.value;
+      });
+      const delayMode = ALLOWED_DELAY_MODES.includes(checkedMode) ? checkedMode : 'immediate';
+      const fixedDelaySeconds = parseStrictPositiveInt(fixedDelaySecondsInput ? fixedDelaySecondsInput.value : '');
+
+      if (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS) {
+        showNotice('Số lượt tìm kiếm không hợp lệ (1 đến 100).', 'error');
+        return;
+      }
+      if (
+        delayMode === 'fixed' &&
+        (!Number.isInteger(fixedDelaySeconds) || fixedDelaySeconds < MIN_FIXED_DELAY || fixedDelaySeconds > MAX_FIXED_DELAY)
+      ) {
+        showNotice('Số giây delay không hợp lệ (1 đến 25 giây).', 'error');
+        return;
+      }
+
+      const payload = {
+        tabsToOpen,
+        delayMode,
+        useTrendingTopics: useTrendingCheckbox ? Boolean(useTrendingCheckbox.checked) : true,
+        runInBackground: runInBackgroundCheckbox ? Boolean(runInBackgroundCheckbox.checked) : true,
+        autoCloseTab: autoCloseTabCheckbox ? Boolean(autoCloseTabCheckbox.checked) : true,
+      };
+      if (
+        Number.isInteger(fixedDelaySeconds) &&
+        fixedDelaySeconds >= MIN_FIXED_DELAY &&
+        fixedDelaySeconds <= MAX_FIXED_DELAY
+      ) {
+        payload.fixedDelaySeconds = fixedDelaySeconds;
+      }
+
+      try {
+        await storageSave(payload);
+        updateManualButtonLabel(tabsToOpen);
+        showNotice('Đã lưu tùy chọn!', 'info');
+      } catch (_err) {
+        showNotice('Không thể lưu tùy chọn.', 'error');
+      }
+    });
+  }
+
+  // Tab 3: Trending & Custom Topics handlers
+  trendingSourceCheckboxes.forEach((cb) => {
+    cb.addEventListener('change', async () => {
+      const selected = getSelectedTrendingSources();
+      if (selected.length === 0) {
+        cb.checked = true;
+        showNotice('Cần chọn ít nhất 1 nguồn tin tức.', 'error');
+        return;
+      }
+      try {
+        await storageSave({ trendingSources: selected });
+        requestTrendingTopics(true);
+      } catch (_err) {
+        showNotice('Không thể lưu nguồn tin.', 'error');
+      }
+    });
+  });
+
+  if (refreshTrendingBtn) {
+    refreshTrendingBtn.addEventListener('click', () => requestTrendingTopics(true));
+  }
+
+  if (customTopicsArea) {
+    customTopicsArea.addEventListener('input', updateCustomTopicsCount);
+  }
+
+  if (saveTopicsBtn) {
+    saveTopicsBtn.addEventListener('click', async () => {
+      const topics = getCustomTopicsList();
+      if (topics.length > MAX_CUSTOM_TOPICS) {
+        showNotice(`Tối đa ${MAX_CUSTOM_TOPICS} chủ đề.`, 'error');
+        return;
+      }
+      try {
+        await storageSave({ customTopics: topics, customTopicsSeeded: true });
+        updateCustomTopicsCount();
+        showNotice('Đã lưu danh sách chủ đề!', 'info');
+      } catch (_err) {
+        showNotice('Không thể lưu chủ đề.', 'error');
+      }
+    });
+  }
+
+  if (loadMockBtn) {
+    loadMockBtn.addEventListener('click', async () => {
+      const mock = DEFAULT_CUSTOM_TOPICS.slice();
+      if (customTopicsArea) customTopicsArea.value = mock.join('\n');
+      updateCustomTopicsCount();
+      try {
+        await storageSave({ customTopics: mock, customTopicsSeeded: true });
+        showNotice('Đã nạp 20 chủ đề mẫu!', 'info');
+      } catch (_err) {
+        showNotice('Không thể lưu 20 chủ đề mẫu.', 'error');
+      }
+    });
+  }
 });

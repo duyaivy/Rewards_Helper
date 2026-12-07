@@ -6,7 +6,7 @@
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     body {
-      width: 320px;
+      width: 390px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       margin: 0;
       background-color: #f1f5f9;
@@ -15,16 +15,17 @@
     .popup-header {
       background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
       color: #f8fafc;
-      padding: 13px 16px;
+      padding: 12px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
     }
     .header-brand {
       display: flex;
       align-items: center;
       gap: 9px;
+      min-width: 0;
     }
     .header-icon {
       width: 30px;
@@ -39,7 +40,7 @@
     }
     .header-title {
       margin: 0;
-      font-size: 14.5px;
+      font-size: 14px;
       font-weight: 700;
       color: #fff;
       line-height: 1.2;
@@ -49,18 +50,79 @@
       color: #fde68a;
       font-weight: 600;
     }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
     #statusDisplay {
-      padding: 4px 10px;
+      padding: 3px 9px;
       border-radius: 999px;
       font-weight: 600;
-      font-size: 11.5px;
+      font-size: 11px;
       color: #99f6e4;
       background: rgba(15, 118, 110, 0.28);
       border: 1px solid rgba(45, 212, 191, 0.32);
       white-space: nowrap;
     }
+    .header-dashboard-btn {
+      padding: 4px 9px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease;
+    }
+    .header-dashboard-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+      color: #fff;
+    }
+    .popup-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      padding: 8px 12px;
+      background: #e2e8f0;
+      border-bottom: 1px solid #cbd5e1;
+    }
+    .popup-tab-btn {
+      padding: 7px 6px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      color: #475569;
+      background: transparent;
+      border: none;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+    .popup-tab-btn:hover {
+      background: rgba(255, 255, 255, 0.55);
+      color: #0f172a;
+    }
+    .popup-tab-btn.active {
+      background: #fff;
+      color: #0f766e;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
     .container {
-      padding: 14px 16px 16px;
+      padding: 12px 14px 14px;
+      max-height: 490px;
+      overflow-y: auto;
+    }
+    .tab-panel {
+      display: none;
+    }
+    .tab-panel.active {
+      display: block;
     }
     .card {
       background-color: #fff;
@@ -70,6 +132,7 @@
       margin-bottom: 10px;
       box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
     }
+    .card:last-child { margin-bottom: 0; }
     .progress-track {
       height: 7px;
       background: #e2e8f0;
@@ -92,18 +155,30 @@
       margin-top: 5px;
       text-align: right;
     }
-    .rewards-header {
+    .rewards-header, .section-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       margin-bottom: 6px;
     }
-    .rewards-title {
+    .rewards-title, .mini-label {
       font-size: 12px;
       font-weight: 700;
       color: #0f172a;
+    }
+    .rewards-title {
       text-transform: uppercase;
       letter-spacing: 0.3px;
+    }
+    .mini-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #0f766e;
+      background: #ccfbf1;
+      border: 1px solid #99f6e4;
     }
     .icon-btn {
       background: #f1f5f9;
@@ -111,7 +186,7 @@
       border: 1px solid #cbd5e1;
       border-radius: 7px;
       padding: 2px 8px;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
     }
@@ -137,13 +212,14 @@
     }
     .link-btn:hover { background: #ccfbf1; }
     .notice {
-      font-size: 12.5px;
+      font-size: 12px;
       line-height: 1.4;
       padding: 8px 10px;
       border-radius: 8px;
       margin-bottom: 10px;
       display: none;
       text-align: center;
+      font-weight: 500;
     }
     .notice.info {
       display: block;
@@ -162,11 +238,16 @@
       flex-direction: column;
       gap: 8px;
     }
+    .button-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
     .action-btn {
       width: 100%;
       padding: 10px 12px;
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 600;
       color: #fff;
       border: 1px solid transparent;
@@ -174,6 +255,18 @@
       cursor: pointer;
       transition: background-color 0.15s ease, opacity 0.15s ease;
     }
+    .btn-sm {
+      padding: 8px 10px;
+      font-size: 12.5px;
+    }
+    .btn-primary { background-color: #0f766e; }
+    .btn-primary:hover { background-color: #115e59; }
+    .btn-secondary {
+      background-color: #f1f5f9;
+      color: #334155;
+      border-color: #cbd5e1;
+    }
+    .btn-secondary:hover { background-color: #e2e8f0; }
     #runRemainingBtn { background-color: #0f766e; }
     #runRemainingBtn:hover { background-color: #115e59; }
     #startBtn { background-color: #334155; }
@@ -183,17 +276,145 @@
       display: none;
     }
     #stopBtn:hover { background-color: #be123c; }
-    #optionsBtn {
-      background-color: #fff;
-      color: #334155;
-      border-color: #cbd5e1;
-    }
-    #optionsBtn:hover { background-color: #f8fafc; }
     .action-btn:disabled {
       background-color: #94a3b8 !important;
       color: #fff !important;
       border-color: transparent !important;
       cursor: not-allowed;
+    }
+    .field-group { margin-bottom: 10px; }
+    .field-group:last-child { margin-bottom: 0; }
+    .field-group label.field-title {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 5px;
+    }
+    input[type="number"], textarea {
+      width: 100%;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      color: #0f172a;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+    }
+    input[type="number"]:focus, textarea:focus {
+      outline: none;
+      background: #fff;
+      border-color: #0f766e;
+      box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.15);
+    }
+    textarea {
+      resize: vertical;
+      min-height: 92px;
+      line-height: 1.45;
+    }
+    .mini-radio-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .mini-radio-grid label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 7px 6px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #334155;
+      cursor: pointer;
+    }
+    .mini-radio-grid label:has(input:checked) {
+      background: #f0fdfa;
+      border-color: #0f766e;
+      color: #0f766e;
+      font-weight: 600;
+    }
+    .mini-radio-grid input[type="radio"] {
+      accent-color: #0f766e;
+      margin: 0;
+    }
+    .mini-sub {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border-left: 3px solid #0f766e;
+      border-radius: 0 8px 8px 0;
+      display: none;
+    }
+    .mini-check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #1e293b;
+      cursor: pointer;
+      margin-bottom: 6px;
+    }
+    .mini-check:last-child { margin-bottom: 0; }
+    .mini-check input[type="checkbox"] {
+      accent-color: #0f766e;
+      margin: 0;
+      flex-shrink: 0;
+    }
+    .source-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .source-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #334155;
+      cursor: pointer;
+    }
+    .source-pill:has(input:checked) {
+      background: #f0fdfa;
+      border-color: #0f766e;
+      color: #0f766e;
+      font-weight: 600;
+    }
+    .source-pill input[type="checkbox"] {
+      accent-color: #0f766e;
+      margin: 0;
+    }
+    .trending-list {
+      list-style: none;
+      margin: 8px 0 0;
+      padding: 0;
+      max-height: 110px;
+      overflow-y: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .trending-list li {
+      padding: 3px 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 11.5px;
+      color: #1e293b;
     }
   </style>
 </head>
@@ -212,40 +433,120 @@
         <div class="header-sub">by duyaivy</div>
       </div>
     </div>
-    <div id="statusDisplay">Đang tải...</div>
+    <div class="header-right">
+      <div id="statusDisplay">Đang tải...</div>
+      <button id="optionsBtn" type="button" class="header-dashboard-btn" title="Mở trang Dashboard đầy đủ">Dashboard ↗</button>
+    </div>
   </header>
 
+  <nav class="popup-tabs" role="tablist">
+    <button type="button" class="popup-tab-btn active" data-tab="run">Điều khiển</button>
+    <button type="button" class="popup-tab-btn" data-tab="settings">Tùy chọn</button>
+    <button type="button" class="popup-tab-btn" data-tab="topics">Tin hot &amp; Chủ đề</button>
+  </nav>
+
   <div class="container">
-    <div id="progressWrap" class="card" style="display:none;">
-      <div class="progress-track">
-        <div id="progressBar" class="progress-fill"></div>
-      </div>
-      <div id="progressText" class="progress-meta">0/0</div>
-    </div>
-
-    <div class="card" id="rewardsBox">
-      <div class="rewards-header">
-        <span class="rewards-title">Microsoft Rewards · Desktop</span>
-        <button id="refreshRewardsBtn" type="button" class="icon-btn" title="Kiểm tra lại">↻</button>
-      </div>
-      <div id="rewardsInfo">Đang kiểm tra tiến độ...</div>
-      <div id="rewardsProgressWrap" style="margin-top:8px; display:none;">
-        <div class="progress-track">
-          <div id="rewardsProgressBar" class="progress-fill"></div>
-        </div>
-      </div>
-      <button id="openRewardsBtn" type="button" class="link-btn">Mở Microsoft Rewards để đăng nhập</button>
-    </div>
-
     <div id="popupNotice" class="notice"></div>
 
-    <div class="button-stack">
-      <button id="runRemainingBtn" type="button" class="action-btn">Chạy đủ Desktop</button>
-      <button id="startBtn" type="button" class="action-btn">Chạy thủ công</button>
-      <button id="stopBtn" type="button" class="action-btn">Stop</button>
-      <button id="optionsBtn" type="button" class="action-btn">Cài đặt</button>
-    </div>
+    <section id="tab-run" class="tab-panel active">
+      <div id="progressWrap" class="card" style="display:none;">
+        <div class="progress-track">
+          <div id="progressBar" class="progress-fill"></div>
+        </div>
+        <div id="progressText" class="progress-meta">0/0</div>
+      </div>
+
+      <div class="card" id="rewardsBox">
+        <div class="rewards-header">
+          <span class="rewards-title">Microsoft Rewards · Desktop</span>
+          <button id="refreshRewardsBtn" type="button" class="icon-btn" title="Kiểm tra lại">↻</button>
+        </div>
+        <div id="rewardsInfo">Đang kiểm tra tiến độ...</div>
+        <div id="rewardsProgressWrap" style="margin-top:8px; display:none;">
+          <div class="progress-track">
+            <div id="rewardsProgressBar" class="progress-fill"></div>
+          </div>
+        </div>
+        <button id="openRewardsBtn" type="button" class="link-btn">Mở Microsoft Rewards để đăng nhập</button>
+      </div>
+
+      <div class="button-stack">
+        <button id="runRemainingBtn" type="button" class="action-btn">Chạy đủ Desktop</button>
+        <button id="startBtn" type="button" class="action-btn">Chạy thủ công</button>
+        <button id="stopBtn" type="button" class="action-btn">Stop</button>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab-panel">
+      <div class="card">
+        <div class="field-group">
+          <label class="field-title" for="popupTabsToOpen">Số lượt chạy thủ công (1–100):</label>
+          <input type="number" id="popupTabsToOpen" min="1" max="100" value="1">
+        </div>
+
+        <div class="field-group">
+          <label class="field-title">Cơ chế delay:</label>
+          <div class="mini-radio-grid">
+            <label><input type="radio" name="popupDelayMode" value="immediate" checked> Ngay lập tức</label>
+            <label><input type="radio" name="popupDelayMode" value="fixed"> Cố định</label>
+            <label><input type="radio" name="popupDelayMode" value="random"> 5–20s</label>
+          </div>
+          <div id="popupFixedDelayWrap" class="mini-sub">
+            <label class="field-title" for="popupFixedDelaySeconds">Số giây delay (1–25s):</label>
+            <input type="number" id="popupFixedDelaySeconds" min="1" max="25" value="5">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="mini-check">
+            <input type="checkbox" id="popupUseTrendingTopics" checked>
+            <span>Tự động lấy tin hot báo chí hôm nay</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="popupRunInBackground" checked>
+            <span>Mở tab chạy ngầm</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="popupAutoCloseTab" checked>
+            <span>Tự động đóng tab sau khi xong</span>
+          </label>
+        </div>
+
+        <button id="popupSaveSettingsBtn" type="button" class="action-btn btn-primary btn-sm">Lưu tùy chọn</button>
+      </div>
+    </section>
+
+    <section id="tab-topics" class="tab-panel">
+      <div class="card">
+        <div class="section-bar">
+          <span class="mini-label">Tin nóng hôm nay</span>
+          <span id="popupTrendingBadge" class="mini-badge">0 từ khóa</span>
+        </div>
+        <div class="source-pills">
+          <label class="source-pill"><input type="checkbox" name="popupTrendingSource" value="google_trends" checked> Trends</label>
+          <label class="source-pill"><input type="checkbox" name="popupTrendingSource" value="vnexpress" checked> VnExpress</label>
+          <label class="source-pill"><input type="checkbox" name="popupTrendingSource" value="tuoitre" checked> Tuổi Trẻ</label>
+          <label class="source-pill"><input type="checkbox" name="popupTrendingSource" value="dantri" checked> Dân Trí</label>
+          <label class="source-pill"><input type="checkbox" name="popupTrendingSource" value="google_news" checked> GNews</label>
+        </div>
+        <button id="popupRefreshTrendingBtn" type="button" class="action-btn btn-secondary btn-sm">Cập nhật tin hot ngay</button>
+        <ul id="popupTrendingList" class="trending-list"></ul>
+      </div>
+
+      <div class="card">
+        <div class="section-bar">
+          <span class="mini-label">Chủ đề tùy chỉnh</span>
+          <span id="popupCustomCount" class="mini-badge">0 chủ đề</span>
+        </div>
+        <textarea id="popupCustomTopicsArea" rows="4" placeholder="Mỗi chủ đề một dòng..."></textarea>
+        <div class="button-row" style="margin-top: 8px;">
+          <button id="popupSaveTopicsBtn" type="button" class="action-btn btn-primary btn-sm">Lưu chủ đề</button>
+          <button id="popupLoadMockBtn" type="button" class="action-btn btn-secondary btn-sm" style="width: auto; white-space: nowrap;">Nạp 20 mẫu</button>
+        </div>
+      </div>
+    </section>
   </div>
+
   <script src="popup.js"></script>
 </body>
 </html>
