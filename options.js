@@ -134,7 +134,7 @@ const UI = {
 
     const selectedMode = ALLOWED_DELAY_MODES.includes(settings.delayMode)
       ? settings.delayMode
-      : 'immediate';
+      : 'random';
     this.elements.delayModeRadios.forEach((radio) => {
       radio.checked = radio.value === selectedMode;
     });
@@ -225,11 +225,11 @@ const UI = {
     }
     const runMode = ALLOWED_RUN_MODES.includes(checkedRunMode) ? checkedRunMode : 'auto_desktop';
     const tabsToOpen = parseStrictPositiveInt(this.elements.tabsToOpenInput.value);
-    let checkedValue = 'immediate';
+    let checkedValue = 'random';
     this.elements.delayModeRadios.forEach((radio) => {
       if (radio.checked) checkedValue = radio.value;
     });
-    const delayMode = ALLOWED_DELAY_MODES.includes(checkedValue) ? checkedValue : 'immediate';
+    const delayMode = ALLOWED_DELAY_MODES.includes(checkedValue) ? checkedValue : 'random';
     const fixedDelaySeconds = parseStrictPositiveInt(this.elements.fixedDelaySecondsInput.value);
     const runInBackground = this.elements.runInBackgroundCheckbox
       ? Boolean(this.elements.runInBackgroundCheckbox.checked)

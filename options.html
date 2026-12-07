@@ -39,8 +39,8 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
-      border: 1px solid #FCD34D;
+      background: #FFFFFF;
+      border: 1px solid #E5DFD5;
       border-radius: 11px;
     }
     .brand-text {
@@ -477,11 +477,7 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-icon" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="11" cy="11" r="6.5" stroke="#B45309" stroke-width="2.2"/>
-          <path d="M19 19L15.8 15.8" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/>
-          <path d="M11 7.8L11.9 9.7L14 10L12.5 11.5L12.8 13.5L11 12.5L9.2 13.5L9.5 11.5L8 10L10.1 9.7L11 7.8Z" fill="#F59E0B"/>
-        </svg>
+        <img src="icons/icon48.png" alt="Rewards Helper" width="28" height="28">
       </div>
       <div class="brand-text">
         <h2>Rewards Helper</h2>
@@ -543,9 +539,9 @@
         <div class="form-group">
           <label>Cơ chế delay giữa các lượt tìm kiếm:</label>
           <div class="radio-group">
-            <label><input type="radio" name="delayMode" value="immediate" checked> Mở ngay lập tức</label>
+            <label><input type="radio" name="delayMode" value="immediate"> Mở ngay lập tức</label>
             <label><input type="radio" name="delayMode" value="fixed"> Delay cố định (X giây)</label>
-            <label><input type="radio" name="delayMode" value="random"> Ngẫu nhiên (5–20s)</label>
+            <label><input type="radio" name="delayMode" value="random" checked> Ngẫu nhiên (5–20s)</label>
           </div>
           <div id="fixedDelaySetting" class="sub-setting">
             <label for="fixedDelaySeconds">Số giây delay (1-25 giây):</label>

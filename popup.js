@@ -307,7 +307,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (tabsToOpenInput) tabsToOpenInput.value = tabsCount;
       updateRunModeUI(runMode, tabsCount);
 
-      const selectedMode = ALLOWED_DELAY_MODES.includes(settings.delayMode) ? settings.delayMode : 'immediate';
+      const selectedMode = ALLOWED_DELAY_MODES.includes(settings.delayMode) ? settings.delayMode : 'random';
       delayModeRadios.forEach((radio) => {
         radio.checked = radio.value === selectedMode;
       });
@@ -489,11 +489,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const runMode = ALLOWED_RUN_MODES.includes(checkedRunMode) ? checkedRunMode : 'auto_desktop';
 
       const tabsToOpen = parseStrictPositiveInt(tabsToOpenInput ? tabsToOpenInput.value : '');
-      let checkedDelayMode = 'immediate';
+      let checkedDelayMode = 'random';
       delayModeRadios.forEach((radio) => {
         if (radio.checked) checkedDelayMode = radio.value;
       });
-      const delayMode = ALLOWED_DELAY_MODES.includes(checkedDelayMode) ? checkedDelayMode : 'immediate';
+      const delayMode = ALLOWED_DELAY_MODES.includes(checkedDelayMode) ? checkedDelayMode : 'random';
       const fixedDelaySeconds = parseStrictPositiveInt(fixedDelaySecondsInput ? fixedDelaySecondsInput.value : '');
 
       if (runMode === 'manual' && (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS)) {

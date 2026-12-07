@@ -1015,7 +1015,7 @@ async function getSettings() {
   const defaults = {
     runMode: 'auto_desktop',
     tabsToOpen: 1,
-    delayMode: 'immediate',
+    delayMode: 'random',
     fixedDelaySeconds: 5,
     runInBackground: true,
     autoCloseTab: true,
