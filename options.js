@@ -408,9 +408,12 @@ const App = {
   },
 
   handleSidebarNav(e) {
-    if (e.target.tagName === 'A') {
+    const targetLink = e.target && typeof e.target.closest === 'function'
+      ? e.target.closest('a[data-section]')
+      : (e.target && e.target.tagName === 'A' ? e.target : null);
+    if (targetLink) {
       e.preventDefault();
-      UI.switchSection(e.target);
+      UI.switchSection(targetLink);
     }
   },
 
