@@ -23,7 +23,12 @@
     "storage"
   ],
   "host_permissions": [
-    "https://rewards.bing.com/*"
+    "https://rewards.bing.com/*",
+    "https://trends.google.com/*",
+    "https://news.google.com/*",
+    "https://vnexpress.net/*",
+    "https://tuoitre.vn/*",
+    "https://dantri.com.vn/*"
   ],
   "options_page": "options.html"
 }

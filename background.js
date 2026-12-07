@@ -10,7 +10,21 @@ const FINAL_LOAD_TIMEOUT_MS = 8000;
 const REWARDS_USERINFO_URL = 'https://rewards.bing.com/api/getuserinfo?type=1';
 const REWARDS_FETCH_TIMEOUT_MS = 10000;
 const SESSION_STATE_KEY = 'sessionState';
+const TRENDING_CACHE_KEY = 'trendingTopicsCache';
+const TRENDING_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
+const RSS_FETCH_TIMEOUT_MS = 8000;
+const MAX_RSS_BYTES = 512 * 1024;
+const MAX_ITEMS_PER_SOURCE = 25;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+const NEWS_SOURCES = [
+  { id: 'google_trends', name: 'Google Trends VN', url: 'https://trends.google.com/trending/rss?geo=VN' },
+  { id: 'vnexpress', name: 'VnExpress', url: 'https://vnexpress.net/rss/tin-moi-nhat.rss' },
+  { id: 'tuoitre', name: 'Tuổi Trẻ', url: 'https://tuoitre.vn/rss/tin-moi-nhat.rss' },
+  { id: 'dantri', name: 'Dân Trí', url: 'https://dantri.com.vn/rss/home.rss' },
+  { id: 'google_news', name: 'Google News VN', url: 'https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi' },
+];
+const ALLOWED_NEWS_SOURCE_IDS = new Set(NEWS_SOURCES.map((s) => s.id));
 
 const DEFAULT_CUSTOM_TOPICS = [
   'Thời tiết Hà Nội hôm nay',
@@ -536,6 +550,275 @@ async function fetchRewardsDesktopStatus() {
 }
 
 /**
+ * Decodes common XML/HTML entities safely without DOM parsing.
+ * @param {string} str - Raw XML string.
+ * @returns {string} Decoded text.
+ */
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = Number(dec);
+      return code >= 0x20 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return code >= 0x20 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    });
+}
+
+/**
+ * Normalizes a raw RSS item title into a clean Bing search query.
+ * @param {string} rawTitle - Raw XML `<title>` inner content.
+ * @param {string} sourceId - Source identifier.
+ * @returns {string} Normalized search query or empty string if unusable.
+ */
+function normalizeHeadlineToQuery(rawTitle, sourceId) {
+  let text = String(rawTitle || '').trim();
+  const cdataMatch = text.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i);
+  if (cdataMatch) {
+    text = cdataMatch[1];
+  }
+
+  text = decodeXmlEntities(text)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (sourceId === 'google_news' || /\s[-–—|]\s[^-–—|]{2,40}$/.test(text)) {
+    const stripped = text.replace(/\s[-–—|]\s[^-–—|]{2,40}$/, '').trim();
+    if (stripped.length >= 12) {
+      text = stripped;
+    }
+  }
+
+  if (/^["'“‘].*["'”’]$/.test(text)) {
+    text = text.slice(1, -1).trim();
+  }
+  if (text.length < 3) {
+    return '';
+  }
+
+  if (text.length > 85) {
+    const cut = text.slice(0, 85);
+    const lastSpace = cut.lastIndexOf(' ');
+    text = (lastSpace >= 20 ? cut.slice(0, lastSpace) : cut).trim();
+  }
+
+  return text;
+}
+
+/**
+ * Parses `<item><title>` elements from an RSS XML document without DOM APIs.
+ * Ignores channel-level `<title>` tags.
+ * @param {string} xmlText - Raw XML feed body.
+ * @param {string} sourceId - Source identifier.
+ * @returns {string[]} Deduplicated normalized query titles.
+ */
+function parseRssTitles(xmlText, sourceId) {
+  if (typeof xmlText !== 'string' || !xmlText) return [];
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  const titleRegex = /<title\b[^>]*>([\s\S]*?)<\/title>/i;
+  const seen = new Set();
+  const results = [];
+
+  let match;
+  while ((match = itemRegex.exec(xmlText)) !== null) {
+    const titleMatch = match[1].match(titleRegex);
+    if (!titleMatch) continue;
+    const normalized = normalizeHeadlineToQuery(titleMatch[1], sourceId);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    results.push(normalized);
+    if (results.length >= MAX_ITEMS_PER_SOURCE) break;
+  }
+
+  return results;
+}
+
+function getLocalDateKey(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function sanitizeTrendingSourceIds(rawIds) {
+  const defaultIds = NEWS_SOURCES.map((s) => s.id);
+  if (!Array.isArray(rawIds)) return defaultIds;
+  const filtered = [];
+  const seen = new Set();
+  for (const id of rawIds) {
+    if (typeof id === 'string' && ALLOWED_NEWS_SOURCE_IDS.has(id) && !seen.has(id)) {
+      seen.add(id);
+      filtered.push(id);
+    }
+  }
+  return filtered.length > 0 ? filtered : defaultIds;
+}
+
+async function fetchSingleNewsSource(source) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), RSS_FETCH_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(source.url, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return { id: source.id, name: source.name, ok: false, titles: [] };
+    }
+    const rawText = await response.text();
+    const boundedText = rawText.length > MAX_RSS_BYTES ? rawText.slice(0, MAX_RSS_BYTES) : rawText;
+    const titles = parseRssTitles(boundedText, source.id);
+    return { id: source.id, name: source.name, ok: titles.length > 0, titles };
+  } catch (_err) {
+    return { id: source.id, name: source.name, ok: false, titles: [] };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Retrieves daily trending/hot news keywords from curated official RSS feeds with caching.
+ * @param {{ forceRefresh?: boolean, sourceIds?: string[] }} [options]
+ * @returns {Promise<object>}
+ */
+async function getTrendingNewsTopics(options = {}) {
+  const forceRefresh = Boolean(options && options.forceRefresh);
+  const sourceIds = sanitizeTrendingSourceIds(options && options.sourceIds);
+  const sortedSourceKey = sourceIds.slice().sort().join(',');
+  const todayKey = getLocalDateKey();
+
+  let cached = null;
+  try {
+    const stored = await chrome.storage.local.get(TRENDING_CACHE_KEY);
+    const entry = stored && stored[TRENDING_CACHE_KEY];
+    if (entry && typeof entry === 'object' && Array.isArray(entry.topics)) {
+      cached = entry;
+    }
+  } catch (_e) {
+    cached = null;
+  }
+
+  if (
+    !forceRefresh &&
+    cached &&
+    cached.dateKey === todayKey &&
+    typeof cached.fetchedAt === 'number' &&
+    Date.now() - cached.fetchedAt < TRENDING_CACHE_TTL_MS &&
+    Array.isArray(cached.sourceIds) &&
+    cached.sourceIds.slice().sort().join(',') === sortedSourceKey &&
+    cached.topics.length >= 10
+  ) {
+    return {
+      ok: true,
+      fromCache: true,
+      fetchedAt: cached.fetchedAt,
+      dateKey: cached.dateKey,
+      sourceIds: cached.sourceIds,
+      topics: cached.topics,
+      sourcesSucceeded: cached.sourcesSucceeded || [],
+      sourcesFailed: cached.sourcesFailed || [],
+    };
+  }
+
+  const activeSources = NEWS_SOURCES.filter((s) => sourceIds.includes(s.id));
+  const settled = await Promise.allSettled(activeSources.map((src) => fetchSingleNewsSource(src)));
+
+  const perSourceLists = [];
+  const sourcesSucceeded = [];
+  const sourcesFailed = [];
+
+  for (let i = 0; i < settled.length; i++) {
+    const res = settled[i];
+    const src = activeSources[i];
+    if (res.status === 'fulfilled' && res.value.ok && res.value.titles.length > 0) {
+      perSourceLists.push(res.value.titles);
+      sourcesSucceeded.push(src.id);
+    } else {
+      sourcesFailed.push(src.id);
+    }
+  }
+
+  const merged = [];
+  const seen = new Set();
+  let index = 0;
+  let hasMore = true;
+  while (hasMore) {
+    hasMore = false;
+    for (const list of perSourceLists) {
+      if (index < list.length) {
+        hasMore = true;
+        const item = list[index];
+        const key = item.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(item);
+        }
+      }
+    }
+    index++;
+  }
+
+  if (merged.length > 0) {
+    const cacheEntry = {
+      fetchedAt: Date.now(),
+      dateKey: todayKey,
+      sourceIds,
+      topics: merged,
+      sourcesSucceeded,
+      sourcesFailed,
+    };
+    try {
+      await chrome.storage.local.set({ [TRENDING_CACHE_KEY]: cacheEntry });
+    } catch (persistErr) {
+      console.error('Failed to cache trending topics:', persistErr);
+    }
+    return {
+      ok: true,
+      fromCache: false,
+      ...cacheEntry,
+    };
+  }
+
+  if (cached && cached.topics.length > 0) {
+    return {
+      ok: false,
+      staleFallback: true,
+      fetchedAt: cached.fetchedAt || null,
+      dateKey: cached.dateKey || todayKey,
+      sourceIds: cached.sourceIds || sourceIds,
+      topics: cached.topics,
+      sourcesSucceeded: [],
+      sourcesFailed,
+      error: 'Không thể cập nhật tin mới; đang dùng dữ liệu đã lưu trước đó.',
+    };
+  }
+
+  return {
+    ok: false,
+    fromCache: false,
+    fetchedAt: null,
+    dateKey: todayKey,
+    sourceIds,
+    topics: [],
+    sourcesSucceeded: [],
+    sourcesFailed,
+    error: 'Không thể tải tin tức từ các nguồn báo chí.',
+  };
+}
+
+/**
  * Fetches and sanitizes settings from chrome.storage.local with safe defaults.
  * @returns {Promise<object>} Sanitized settings object.
  */
@@ -546,6 +829,8 @@ async function getSettings() {
     fixedDelaySeconds: 5,
     runInBackground: true,
     autoCloseTab: true,
+    useTrendingTopics: true,
+    trendingSources: NEWS_SOURCES.map((s) => s.id),
     customTopics: undefined,
     customTopicsSeeded: false,
   };
@@ -566,6 +851,10 @@ async function getSettings() {
   const autoCloseTab = typeof raw.autoCloseTab === 'boolean'
     ? raw.autoCloseTab
     : defaults.autoCloseTab;
+  const useTrendingTopics = typeof raw.useTrendingTopics === 'boolean'
+    ? raw.useTrendingTopics
+    : defaults.useTrendingTopics;
+  const trendingSources = sanitizeTrendingSourceIds(raw.trendingSources);
 
   let customTopics;
   if (raw.customTopics === undefined && !raw.customTopicsSeeded) {
@@ -582,6 +871,8 @@ async function getSettings() {
     fixedDelaySeconds,
     runInBackground,
     autoCloseTab,
+    useTrendingTopics,
+    trendingSources,
     customTopics,
   };
 }
@@ -828,15 +1119,26 @@ const openTabs = async (options = {}) => {
       settings.tabsToOpen = options.overrideTabsToOpen;
     }
 
+    let effectiveSettings = settings;
+    if (settings.useTrendingTopics) {
+      const trending = await getTrendingNewsTopics({ sourceIds: settings.trendingSources });
+      if (trending && Array.isArray(trending.topics) && trending.topics.length > 0) {
+        const combinedPool = trending.topics.length >= settings.tabsToOpen
+          ? trending.topics
+          : trending.topics.concat(settings.customTopics || []);
+        effectiveSettings = { ...settings, customTopics: combinedPool };
+      }
+    }
+
     try {
       await ensureTopicsLoaded();
     } catch (error) {
-      // Allow customTopics to work even if built-in topics.json fails to load
+      // Allow customTopics / trendingTopics to work even if built-in topics.json fails to load
       console.error('Error loading topics:', error);
     }
 
     const storageData = await chrome.storage.local.get(['seenTopics', 'runLogs']);
-    const selection = selectSearchTopics(settings, topics || {}, storageData.seenTopics);
+    const selection = selectSearchTopics(effectiveSettings, topics || {}, storageData.seenTopics);
     rotated = selection.rotated;
     const selectedTopics = selection.selectedTopics;
 
@@ -957,6 +1259,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       });
     })().catch(() => {
       sendResponse({ success: false, error: 'Không thể khởi động phiên tìm kiếm.' });
+    });
+    return true;
+  }
+
+  if (request.action === 'getTrendingTopics' || request.action === 'refreshTrendingTopics') {
+    const forceRefresh = request.action === 'refreshTrendingTopics';
+    (async () => {
+      const settings = await getSettings();
+      const sourceIds = Array.isArray(request.sourceIds)
+        ? sanitizeTrendingSourceIds(request.sourceIds)
+        : settings.trendingSources;
+      const result = await getTrendingNewsTopics({ forceRefresh, sourceIds });
+      sendResponse(result);
+    })().catch(() => {
+      sendResponse({ ok: false, topics: [], error: 'Không thể tải danh sách tin nóng hôm nay.' });
     });
     return true;
   }
