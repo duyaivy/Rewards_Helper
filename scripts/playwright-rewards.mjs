@@ -383,10 +383,17 @@ async function main() {
       return await fn();
     }, extractFnSource);
 
-    const remainingSearches = status.pointProgressMax > 0
+    const pointsPerSearch = status.pointProgressMax === 150 || status.pointProgressMax === 50 ||
+      (status.pointProgressMax > 0 && status.pointProgressMax % 5 === 0 && status.pointProgressMax % 3 !== 0)
+      ? 5
+      : 3;
+    const remainingPoints = status.pointProgressMax > 0
       ? Math.max(0, status.pointProgressMax - status.pointProgress)
       : 0;
-    console.log(`Desktop Bing search còn lại: ${remainingSearches} lượt (${status.pointProgress}/${status.pointProgressMax})`);
+    const remainingSearches = remainingPoints > 0
+      ? Math.ceil(remainingPoints / pointsPerSearch)
+      : 0;
+    console.log(`Desktop Bing search còn lại: ${remainingPoints} điểm (~${remainingSearches} lượt, ${pointsPerSearch} điểm/lượt) [${status.pointProgress}/${status.pointProgressMax}]`);
 
     // Phase 4: Free Bing searches
     const shuffled = rss.topics.slice().sort(() => Math.random() - 0.5).slice(0, remainingSearches);

@@ -380,11 +380,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (res.pointProgressMax <= 0) {
-      rewardsInfo.textContent = 'Đã kiểm tra Daily Set (chưa đọc được số lượt Desktop).';
+      rewardsInfo.textContent = 'Đã kiểm tra Daily Set (chưa đọc được điểm Desktop).';
     } else if (res.isCompleted) {
       rewardsInfo.textContent = 'Bạn đã hoàn thành chỉ tiêu tìm kiếm Desktop hôm nay!';
     } else {
-      rewardsInfo.textContent = `Còn thiếu ${res.remainingSearches} lượt tìm kiếm Desktop.`;
+      const pps = res.pointsPerSearch || 3;
+      rewardsInfo.textContent = `Còn thiếu ${res.remainingPoints} điểm (~${res.remainingSearches} lượt tìm, ${pps} điểm/lượt).`;
     }
   }
 

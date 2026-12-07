@@ -763,10 +763,11 @@ function extractKeepEarningFromDashboardApi(dashboard) {
 }
 
 /**
- * Normalizes Desktop search progress values and computes remaining search count.
- * @param {number} pointProgress - Current Desktop search count earned today.
- * @param {number} pointProgressMax - Daily Desktop search cap.
- * @param {object} [extra] - Optional metadata (`todayPoints`, `availablePoints`, `dailySet`, `keepEarning`, `visualSearch`, `diag`).
+ * Normalizes Desktop search points progress and computes remaining search count
+ * (3 points/search for 90/30-point caps, 5 points/search for 150/50-point caps).
+ * @param {number} pointProgress - Current Desktop search points earned today.
+ * @param {number} pointProgressMax - Daily Desktop search points cap.
+ * @param {object} [extra] - Optional metadata (`pointsPerSearch`, `todayPoints`, `availablePoints`, `dailySet`, `keepEarning`, `visualSearch`, `diag`).
  * @returns {object} Normalized status payload.
  */
 function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
@@ -777,10 +778,22 @@ function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
     ? Math.max(0, Math.floor(pointProgressMax))
     : 0;
 
-  const pointsPerSearch = 1;
+  let pointsPerSearch = isValidInt(extra.pointsPerSearch, 2, 10) ? extra.pointsPerSearch : null;
+  if (!pointsPerSearch) {
+    if (
+      safeMax === 150 ||
+      safeMax === 50 ||
+      (safeMax > 0 && safeMax % 5 === 0 && safeMax % 3 !== 0)
+    ) {
+      pointsPerSearch = 5;
+    } else {
+      pointsPerSearch = 3;
+    }
+  }
+
   const remainingPoints = Math.max(0, safeMax - safeProgress);
   const remainingSearches = remainingPoints > 0
-    ? Math.min(MAX_TABS, remainingPoints)
+    ? Math.min(MAX_TABS, Math.ceil(remainingPoints / pointsPerSearch))
     : 0;
   const isCompleted = safeMax > 0 && remainingPoints === 0;
 
@@ -1345,6 +1358,19 @@ async function getCachedRewardsStatusToday() {
     const cached = stored && stored[LAST_REWARDS_KEY];
     if (cached && typeof cached === 'object' && typeof cached.checkedAt === 'number') {
       if (getLocalDateKey(cached.checkedAt) === getLocalDateKey()) {
+        if (cached.ok === true) {
+          const normalized = buildRewardsStatus(cached.pointProgress, cached.pointProgressMax, {
+            pointsPerSearch: isValidInt(cached.pointsPerSearch, 2, 10) ? cached.pointsPerSearch : null,
+            todayPoints: cached.todayPoints,
+            availablePoints: cached.availablePoints,
+            dailySet: cached.dailySet,
+            keepEarning: cached.keepEarning,
+            visualSearch: cached.visualSearch,
+            diag: cached.diag,
+          });
+          normalized.checkedAt = cached.checkedAt;
+          return normalized;
+        }
         return cached;
       }
     }

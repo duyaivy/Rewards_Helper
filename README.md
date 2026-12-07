@@ -20,9 +20,9 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
   1. **Daily Set Streak (`prioritizeDailySet: true`):** Inspects `https://rewards.bing.com/earn` (via same-origin `/api/getuserinfo?type=1` plus deep Shadow DOM / drawer extraction) for today's 3 Daily Set activities and runs uncompleted ones first.
   2. **Keep earning (`autoKeepEarning: true`):** Scans the **Keep earning** section (`morePromotions` + live DOM) and executes uncompleted **point-giving** offers (strictly skipping 0-point promotional cards like Bing Wallpaper or Referrals).
   3. **Visual Search Streak (`autoVisualSearch: true`):** Detects if the account has an uncompleted **Visual Search Streak** (`Activity: 0/1`), extracts a real HTTPS image URL from the configured Vietnamese news RSS feeds (`VnExpress`, `Tuổi Trẻ`, `Dân Trí`, `Google Trends VN`, `Google News VN`), and executes a Bing Visual Search on the single tab.
-- **Auto-Complete Desktop Searches by Exact Remaining Count (`runMode: 'auto_desktop'`):**
-  - Reads **Desktop Bing search** (e.g. `87/90`) directly from `rewards.bing.com/earn` **Points breakdown** DOM via `chrome.scripting.executeScript` (retrying cleanly across transient OAuth SSO redirects).
-  - Computes remaining searches directly (`max - progress`, e.g. `87/90` = `3` remaining searches), runs them on that same single tab, re-verifies up to 3 rounds, or keeps the tab open if Microsoft Rewards sign-in is required.
+- **Auto-Complete Desktop Searches by Exact Remaining Points (`runMode: 'auto_desktop'`):**
+  - Reads **Desktop Bing search** points (e.g. `21/90` or `25/150`) directly from `rewards.bing.com/earn` **Points breakdown** DOM via `chrome.scripting.executeScript` (retrying cleanly across transient OAuth SSO redirects).
+  - Computes remaining searches from remaining points (`ceil((max - progress) / pointsPerSearch)` using `3` points/search for `90`/`30`-point markets or `5` points/search for `150`/`50`-point markets, e.g. `21/90` = `69` pts = `23` remaining searches), runs them on that same single tab, re-verifies up to 3 rounds, or keeps the tab open if Microsoft Rewards sign-in is required.
   - Optionally switch to **Chạy theo số lượt tự nhập** (`runMode: 'manual'`) in **Tùy chọn** / Dashboard if you prefer a fixed free-search count (`1`–`100`).
 - **Automatic Daily Trending News Topics & Images (RSS):**
   - Automatically fetches fresh hot headlines and news image URLs every day from 5 official RSS feeds (`useTrendingTopics`, enabled by default):
@@ -43,7 +43,7 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
   - `autoCloseTab` (enabled by default): Waits for the final search page to finish loading and automatically closes the tab when finished.
 - **Pre-Seeded & Custom Topics + 7-Day Logs:**
   - Pre-populates **20 ready-to-use Vietnamese sample topics** (`DEFAULT_CUSTOM_TOPICS`), accepts `.txt` uploads (`1 MB` / `5,000` topics), tracks `seenTopics` (skipping `[Daily] `, `[Keep] `, `[Visual] ` log entries), and keeps 7-day activity logs.
-- **Privacy & Least Privilege:** Requests only `"permissions": ["storage", "scripting"]` and strictly scoped `"host_permissions"` for `rewards.bing.com` and the 5 official RSS hosts (no `"tabs"` or `"alarms"`), restricts task links to HTTPS `bing.com` / `*.bing.com`, and collects zero telemetry.
+- **Privacy & Least Privilege:** Requests only `"permissions": ["storage", "scripting"]` and strictly scoped `"host_permissions"` for `rewards.bing.com` and the 5 official RSS hosts (no `"tabs"` or `"alarms"`), restricts task links to official Microsoft Rewards HTTPS domains (`bing.com`, `msn.com`, `microsoft.com`, `microsoftstart.com`), and collects zero telemetry.
 
 ## 🚀 Installation
 
