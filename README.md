@@ -86,4 +86,4 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 
 ---
 
-<p align="center">Rewards Helper ©2026 · by duyaivy · Version 1.0</p>
+<p align="center">Rewards Helper ©2026 · by duyaivy · Version 1.2.0</p>
