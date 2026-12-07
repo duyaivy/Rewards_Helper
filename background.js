@@ -11,6 +11,7 @@ const FINAL_LOAD_TIMEOUT_MS = 8000;
 const REWARDS_EARN_URL = 'https://rewards.bing.com/earn';
 const REWARDS_USERINFO_URL = 'https://rewards.bing.com/api/getuserinfo?type=1';
 const REWARDS_FETCH_TIMEOUT_MS = 10000;
+const REWARDS_SCRAPE_DEADLINE_MS = 14000;
 const LAST_REWARDS_KEY = 'lastRewardsStatus';
 const MAX_AUTO_TOPUP_ROUNDS = 3;
 const DAILY_TASK_SETTLE_MS = 2500;
@@ -528,14 +529,20 @@ function extractDailySetFromDashboardApi(dashboard) {
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const dd = String(now.getDate()).padStart(2, '0');
   const yyyy = now.getFullYear();
+  const mRaw = String(now.getMonth() + 1);
+  const dRaw = String(now.getDate());
   const umm = String(now.getUTCMonth() + 1).padStart(2, '0');
   const udd = String(now.getUTCDate()).padStart(2, '0');
   const uyyyy = now.getUTCFullYear();
 
   const candidateKeys = [
     `${mm}/${dd}/${yyyy}`,
-    `${now.getMonth() + 1}/${now.getDate()}/${yyyy}`,
+    `${mRaw}/${dRaw}/${yyyy}`,
+    `${yyyy}-${mm}-${dd}`,
+    `${dd}/${mm}/${yyyy}`,
     `${umm}/${udd}/${uyyyy}`,
+    `${uyyyy}-${umm}-${udd}`,
+    `${udd}/${umm}/${uyyyy}`,
   ];
 
   let list = null;
@@ -550,14 +557,30 @@ function extractDailySetFromDashboardApi(dashboard) {
     const todayMid = new Date(yyyy, now.getMonth(), now.getDate()).getTime();
     let bestDiff = Infinity;
     for (const k of Object.keys(promos)) {
-      const m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-      if (!m || !Array.isArray(promos[k]) || promos[k].length === 0) continue;
-      const dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
+      if (!Array.isArray(promos[k]) || promos[k].length === 0) continue;
+      let dTime = NaN;
+      let m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (m) {
+        dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
+      } else {
+        m = k.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+        if (m) {
+          dTime = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+        }
+      }
+      if (!Number.isFinite(dTime)) continue;
       const diff = Math.abs(dTime - todayMid);
       if (diff <= 24 * 60 * 60 * 1000 && diff < bestDiff) {
         bestDiff = diff;
         list = promos[k];
       }
+    }
+  }
+
+  if (!list) {
+    const nonEmptyKeys = Object.keys(promos).filter((k) => Array.isArray(promos[k]) && promos[k].length > 0);
+    if (nonEmptyKeys.length === 1) {
+      list = promos[nonEmptyKeys[0]];
     }
   }
 
@@ -567,7 +590,9 @@ function extractDailySetFromDashboardApi(dashboard) {
     const attrs = (item && item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
     const maxPts = typeof item?.pointProgressMax === 'number'
       ? item.pointProgressMax
-      : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null);
+      : (typeof item?.pointValue === 'number'
+        ? item.pointValue
+        : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null));
     const progPts = typeof item?.pointProgress === 'number' ? item.pointProgress : 0;
     const isDone = Boolean(
       item?.complete ||
@@ -685,40 +710,151 @@ function parseRewardsDesktopStatus(data) {
 /**
  * Self-contained DOM extractor injected into `https://rewards.bing.com/earn`.
  * Opens "Points breakdown" if needed for `Desktop Bing search` and inspects
- * `Daily Set Streak` (3 daily activities) via same-origin API + DOM drawer fallback.
+ * `Daily Set Streak` (3 daily activities) via parallel timed same-origin API + deep DOM/Shadow DOM fallback.
  * @returns {Promise<object>}
  */
 async function extractRewardsFromEarnPage() {
   const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
   if (!location.hostname.endsWith('rewards.bing.com')) {
-    return { ok: false, reason: 'not_logged_in', error: 'Chưa đăng nhập Microsoft Rewards.' };
+    return { ok: false, reason: 'sso_redirect', host: location.hostname };
   }
 
-  const deadlineHydrate = Date.now() + 7000;
-  while (Date.now() < deadlineHydrate) {
-    const txt = document.body ? document.body.innerText.trim() : '';
-    if (txt.length > 40) break;
-    await sleepLocal(250);
-  }
-
-  let cachedApiJson = null;
-  let apiFetched = false;
   const fetchDashboardJson = async () => {
-    if (apiFetched) return cachedApiJson;
-    apiFetched = true;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const tid = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
     try {
       const apiRes = await fetch('/api/getuserinfo?type=1', {
         method: 'GET',
         credentials: 'same-origin',
+        redirect: 'manual',
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        signal: ctrl ? ctrl.signal : undefined,
       });
-      if (apiRes.ok) {
-        cachedApiJson = await apiRes.json();
-      }
+      if (!apiRes.ok) return null;
+      const ctype = (apiRes.headers.get('content-type') || '').toLowerCase();
+      if (!ctype.includes('json')) return null;
+      return await apiRes.json();
     } catch (_e) {
-      cachedApiJson = null;
+      return null;
+    } finally {
+      if (tid !== null) clearTimeout(tid);
     }
-    return cachedApiJson;
+  };
+
+  let apiSettled = false;
+  let apiResult = null;
+  const apiPromise = fetchDashboardJson().then((json) => {
+    apiSettled = true;
+    apiResult = json;
+    return json;
+  });
+
+  const queryAllDeep = (root, selector) => {
+    const out = [];
+    const seen = new Set();
+    const visit = (node) => {
+      if (!node || typeof node.querySelectorAll !== 'function') return;
+      try {
+        const matched = node.querySelectorAll(selector);
+        for (const el of matched) {
+          if (!seen.has(el)) {
+            seen.add(el);
+            out.push(el);
+          }
+        }
+        const all = node.querySelectorAll('*');
+        for (const el of all) {
+          if (el.shadowRoot) visit(el.shadowRoot);
+        }
+      } catch (_e) {
+        // Ignore invalid selector or closed root
+      }
+    };
+    visit(root || document);
+    return out;
+  };
+
+  const getDeepVisibleText = () => {
+    const chunks = [];
+    if (document.body && document.body.innerText) {
+      chunks.push(document.body.innerText);
+    }
+    const visitShadows = (node) => {
+      if (!node || typeof node.querySelectorAll !== 'function') return;
+      for (const el of node.querySelectorAll('*')) {
+        if (el.shadowRoot) {
+          const st = (el.shadowRoot.textContent || '').trim();
+          if (st) chunks.push(st);
+          visitShadows(el.shadowRoot);
+        }
+      }
+    };
+    visitShadows(document);
+    return chunks.join('\n').slice(0, 120000);
+  };
+
+  const findBestClickable = (regex, maxLen = 60) => {
+    const isVisible = (el) => {
+      if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const pickShortest = (candidates) => {
+      let best = null;
+      let bestLen = Infinity;
+      for (const el of candidates) {
+        const target = (el.closest && el.closest('button, a, [role="button"]')) || el;
+        if (!isVisible(target)) continue;
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!txt || txt.length > maxLen || !regex.test(txt)) continue;
+        const targetTxt = (target.textContent || '').replace(/\s+/g, ' ').trim();
+        const scoreLen = targetTxt.length > 0 && targetTxt.length <= maxLen + 30 ? targetTxt.length : txt.length;
+        if (scoreLen < bestLen) {
+          bestLen = scoreLen;
+          best = target;
+        }
+      }
+      return best;
+    };
+
+    const direct = pickShortest(queryAllDeep(document, 'button, a, [role="button"], [tabindex="0"]'));
+    if (direct) return direct;
+    return pickShortest(queryAllDeep(document, 'div, span, p, h1, h2, h3'));
+  };
+
+  const closeOpenDialog = async () => {
+    const closeBtns = queryAllDeep(
+      document,
+      '[role="dialog"] button[aria-label*="close" i], [role="dialog"] button[aria-label*="đóng" i], [aria-modal="true"] button[aria-label*="close" i], [aria-modal="true"] button[aria-label*="đóng" i]'
+    );
+    const closeBtn = closeBtns.find((b) => typeof b.click === 'function');
+    if (closeBtn) {
+      closeBtn.click();
+      await sleepLocal(250);
+    } else {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+      await sleepLocal(200);
+    }
+  };
+
+  const extractApiDesktop = (json) => {
+    const uStatus = (json && json.dashboard && json.dashboard.userStatus) || (json && json.userStatus);
+    const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
+    if (!Array.isArray(pc) || pc.length === 0) return null;
+    let p = 0;
+    let m = 0;
+    for (const item of pc) {
+      if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
+      if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
+    }
+    if (m <= 0) return null;
+    return {
+      ok: true,
+      pointProgress: p,
+      pointProgressMax: m,
+      todayPoints: typeof uStatus.todayPoints === 'number' ? uStatus.todayPoints : null,
+    };
   };
 
   const extractApiDailySet = (json) => {
@@ -729,13 +865,19 @@ async function extractRewardsFromEarnPage() {
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const dd = String(now.getDate()).padStart(2, '0');
     const yyyy = now.getFullYear();
+    const mRaw = String(now.getMonth() + 1);
+    const dRaw = String(now.getDate());
     const umm = String(now.getUTCMonth() + 1).padStart(2, '0');
     const udd = String(now.getUTCDate()).padStart(2, '0');
     const uyyyy = now.getUTCFullYear();
     const candidateKeys = [
       `${mm}/${dd}/${yyyy}`,
-      `${now.getMonth() + 1}/${now.getDate()}/${yyyy}`,
+      `${mRaw}/${dRaw}/${yyyy}`,
+      `${yyyy}-${mm}-${dd}`,
+      `${dd}/${mm}/${yyyy}`,
       `${umm}/${udd}/${uyyyy}`,
+      `${uyyyy}-${umm}-${udd}`,
+      `${udd}/${umm}/${uyyyy}`,
     ];
 
     let list = null;
@@ -750,14 +892,30 @@ async function extractRewardsFromEarnPage() {
       const todayMid = new Date(yyyy, now.getMonth(), now.getDate()).getTime();
       let bestDiff = Infinity;
       for (const k of Object.keys(promos)) {
-        const m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-        if (!m || !Array.isArray(promos[k]) || promos[k].length === 0) continue;
-        const dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
+        if (!Array.isArray(promos[k]) || promos[k].length === 0) continue;
+        let dTime = NaN;
+        let m = k.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (m) {
+          dTime = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime();
+        } else {
+          m = k.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+          if (m) {
+            dTime = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+          }
+        }
+        if (!Number.isFinite(dTime)) continue;
         const diff = Math.abs(dTime - todayMid);
         if (diff <= 24 * 60 * 60 * 1000 && diff < bestDiff) {
           bestDiff = diff;
           list = promos[k];
         }
+      }
+    }
+
+    if (!list) {
+      const nonEmptyKeys = Object.keys(promos).filter((k) => Array.isArray(promos[k]) && promos[k].length > 0);
+      if (nonEmptyKeys.length === 1) {
+        list = promos[nonEmptyKeys[0]];
       }
     }
 
@@ -767,7 +925,9 @@ async function extractRewardsFromEarnPage() {
       const attrs = (item && item.attributes && typeof item.attributes === 'object') ? item.attributes : {};
       const maxPts = typeof item?.pointProgressMax === 'number'
         ? item.pointProgressMax
-        : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null);
+        : (typeof item?.pointValue === 'number'
+          ? item.pointValue
+          : (Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : null));
       const progPts = typeof item?.pointProgress === 'number' ? item.pointProgress : 0;
       const isDone = Boolean(
         item?.complete ||
@@ -788,23 +948,10 @@ async function extractRewardsFromEarnPage() {
     return { total: items.length, completed, items };
   };
 
-  const closeOpenDialog = async () => {
-    const closeBtn = document.querySelector(
-      '[role="dialog"] button[aria-label*="close" i], [role="dialog"] button[aria-label*="đóng" i], [aria-modal="true"] button[aria-label*="close" i]'
-    );
-    if (closeBtn && typeof closeBtn.click === 'function') {
-      closeBtn.click();
-      await sleepLocal(250);
-    } else {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
-      await sleepLocal(200);
-    }
-  };
-
   const findDesktopNumbers = () => {
     const labelRegex = /^(?:desktop\s+bing\s+search|pc\s+search|tìm\s+kiếm\s+(?:bing\s+)?trên\s+(?:máy\s+tính|pc))$/i;
     const ratioRegex = /(\d+)\s*\/\s*(\d+)/;
-    const allEls = Array.from(document.querySelectorAll('div, span, p, td, th, li'));
+    const allEls = queryAllDeep(document, 'div, span, p, td, th, li');
 
     let foundProgress = null;
     let foundMax = null;
@@ -830,7 +977,7 @@ async function extractRewardsFromEarnPage() {
       if (foundMax !== null) break;
     }
 
-    const bodyText = document.body ? document.body.innerText : '';
+    const bodyText = getDeepVisibleText();
     if (foundMax === null) {
       const bodyMatch = bodyText.match(
         /(?:Desktop\s+Bing\s+search|PC\s+search|Tìm\s+kiếm\s+(?:Bing\s+)?trên\s+(?:máy\s+tính|PC))[\s\S]{0,60}?(\d+)\s*\/\s*(\d+)/i
@@ -857,7 +1004,7 @@ async function extractRewardsFromEarnPage() {
   const findDailySetFromDom = () => {
     const parseScope = (scopeEl) => {
       if (!scopeEl) return null;
-      const scopeText = (scopeEl.innerText || '').trim();
+      const scopeText = (scopeEl.innerText || scopeEl.textContent || '').trim();
       if (!scopeText) return null;
 
       const ratioMatch = scopeText.match(/(?:Activity|Hoạt\s*động)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
@@ -867,33 +1014,51 @@ async function extractRewardsFromEarnPage() {
       const totalCount = ratioMatch ? Number(ratioMatch[2]) : 0;
       const completedCount = ratioMatch ? Number(ratioMatch[1]) : 0;
 
-      const candidates = Array.from(
-        scopeEl.querySelectorAll('a[href], [role="button"], button, article, section, div')
+      const pickCardCandidates = (selector) => {
+        const els = queryAllDeep(scopeEl, selector);
+        return els.filter((el) => {
+          const aria = (el.getAttribute && el.getAttribute('aria-label')) || '';
+          if (/close|đóng/i.test(aria)) return false;
+          const text = (el.innerText || el.textContent || '').trim();
+          if (!text || text.length < 10 || text.length > 260) return false;
+          if (/daily\s*set\s*streak|resets\s+in|complete\s+all\s+3\s+activities|activity\s*:\s*\d+\s*\/\s*\d+/i.test(text)) {
+            return false;
+          }
+          const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+          if (lines.length === 0) return false;
+          const meaningfulLines = lines.filter(
+            (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
+          );
+          if (meaningfulLines.length === 0 || !/[a-zA-ZÀ-ỹ]{3,}/.test(meaningfulLines[0])) {
+            return false;
+          }
+          return (
+            /\b(?:completed|đã hoàn thành|hoàn tất)\b/i.test(text) ||
+            /^\+?\s*\d{1,3}$/.test(lines[lines.length - 1]) ||
+            /\b(?:10|30|50)\b/.test(text) ||
+            Boolean(el.tagName === 'A' || el.querySelector('a[href]'))
+          );
+        });
+      };
+
+      let cardCandidates = pickCardCandidates('a[href], [role="button"], button');
+      if (cardCandidates.length === 0) {
+        cardCandidates = pickCardCandidates('article, section, div');
+      }
+
+      // Keep leaf cards only so an outer wrapper around multiple cards is skipped
+      const leafCards = cardCandidates.filter(
+        (el) => !cardCandidates.some((other) => other !== el && el.contains(other))
       );
+
       const items = [];
       const seenTitles = new Set();
 
-      for (const el of candidates) {
-        const text = (el.innerText || '').trim();
-        if (!text || text.length < 10 || text.length > 260) continue;
-        if (/daily\s*set\s*streak|resets\s+in|complete\s+all\s+3\s+activities|activity\s*:\s*\d+\s*\/\s*\d+/i.test(text)) {
-          continue;
-        }
-
-        const lines = text
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter(Boolean);
-        if (lines.length === 0) continue;
-
-        const hasCardSignal =
-          /\b(?:completed|đã hoàn thành|hoàn tất)\b/i.test(text) ||
-          /^\+?\s*\d{1,3}$/.test(lines[lines.length - 1]) ||
-          Boolean(el.tagName === 'A' || el.querySelector('a[href]'));
-        if (!hasCardSignal) continue;
-
+      for (const el of leafCards) {
+        const text = (el.innerText || el.textContent || '').trim();
+        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
         const filteredLines = lines.filter(
-          (l) => !/^(?:completed|đã hoàn thành|hoàn tất|[✓✔]?\s*\d{1,3})$/i.test(l)
+          (l) => !/^(?:[✓✔+]?\s*\d{1,3}\s*)?(?:completed|đã hoàn thành|hoàn tất)?$/i.test(l)
         );
         if (filteredLines.length === 0) continue;
 
@@ -901,7 +1066,7 @@ async function extractRewardsFromEarnPage() {
         if (!title || title.length < 3 || seenTitles.has(title.toLowerCase())) continue;
 
         const description = filteredLines.length > 1 ? filteredLines[1] : '';
-        const anchor = el.tagName === 'A' ? el : el.querySelector('a[href]');
+        const anchor = el.tagName === 'A' ? el : (el.querySelector('a[href]') || (el.closest ? el.closest('a[href]') : null));
         const href = anchor && anchor.getAttribute('href') ? anchor.href : '';
         const pointsMatch = text.match(/(?:^|\n|\s)[✓✔+]?\s*(\d{1,3})(?:\s*(?:pts?|points?|điểm))?(?:\n|$|\s+Completed)/i);
         const points = pointsMatch ? Number(pointsMatch[1]) : null;
@@ -927,13 +1092,13 @@ async function extractRewardsFromEarnPage() {
       };
     };
 
-    const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'));
+    const dialogs = queryAllDeep(document, '[role="dialog"], [aria-modal="true"]');
     for (const dlg of dialogs) {
       const parsed = parseScope(dlg);
       if (parsed) return parsed;
     }
 
-    const headings = Array.from(document.querySelectorAll('h1, h2, h3, div, span, p')).filter((el) => {
+    const headings = queryAllDeep(document, 'h1, h2, h3, div, span, p').filter((el) => {
       if (el.children.length > 3) return false;
       const t = (el.textContent || '').trim();
       return /^(?:daily\s*set\s*streak|chuỗi\s*bộ\s*hàng\s*ngày)$/i.test(t);
@@ -950,24 +1115,56 @@ async function extractRewardsFromEarnPage() {
     return parseScope(document.body);
   };
 
-  let openedBreakdownDrawer = false;
-  let extracted = findDesktopNumbers();
-  if (!extracted) {
-    const breakdownRegex = /points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i;
-    const clickTargets = Array.from(document.querySelectorAll('button, a, [role="button"], span, div'));
-    const trigger = clickTargets.find((el) => {
-      const txt = (el.textContent || '').trim();
-      return txt.length > 0 && txt.length < 40 && breakdownRegex.test(txt);
-    });
+  // Wait for hydration OR fast-path API return
+  const markerRegex = /points?\s*breakdown|daily\s*set|today['’]s\s*points|available\s*points|desktop\s+bing\s+search|pc\s+search|phân\s*tích\s*điểm|chuỗi\s*bộ|điểm\s*hôm\s*nay/i;
+  const deadlineHydrate = Date.now() + 7000;
+  while (Date.now() < deadlineHydrate) {
+    if (apiSettled && apiResult) {
+      const fastDesktop = extractApiDesktop(apiResult);
+      const fastDaily = extractApiDailySet(apiResult);
+      if (fastDesktop && fastDaily && fastDaily.items.length > 0) {
+        return {
+          ...fastDesktop,
+          dailySet: fastDaily,
+          diag: { desktopSource: 'api_fast', dailySource: 'api_fast' },
+        };
+      }
+    }
+    if (findDesktopNumbers()) break;
+    if (markerRegex.test(getDeepVisibleText())) break;
+    await sleepLocal(300);
+  }
 
-    if (trigger && typeof trigger.click === 'function') {
-      openedBreakdownDrawer = true;
-      trigger.click();
-      const deadlineDrawer = Date.now() + 5000;
-      while (Date.now() < deadlineDrawer) {
+  // Phase A: Desktop Bing search progress
+  let desktopSource = 'dom';
+  let openedBreakdownDrawer = false;
+  let desktop = findDesktopNumbers();
+  if (!desktop) {
+    const apiDesktopEarly = apiSettled ? extractApiDesktop(apiResult) : null;
+    if (apiDesktopEarly) {
+      desktop = apiDesktopEarly;
+      desktopSource = 'api';
+    } else {
+      let trigger = null;
+      const breakdownRegex = /points?\s*breakdown|phân\s*tích\s*điểm|chi\s*tiết\s*điểm/i;
+      const deadlineTrigger = Date.now() + 3500;
+      while (Date.now() < deadlineTrigger) {
+        trigger = findBestClickable(breakdownRegex, 50);
+        if (trigger || findDesktopNumbers()) break;
+        if (apiSettled && extractApiDesktop(apiResult)) break;
         await sleepLocal(300);
-        extracted = findDesktopNumbers();
-        if (extracted) break;
+      }
+
+      desktop = findDesktopNumbers();
+      if (!desktop && trigger && typeof trigger.click === 'function') {
+        openedBreakdownDrawer = true;
+        trigger.click();
+        const deadlineDrawer = Date.now() + 4000;
+        while (Date.now() < deadlineDrawer) {
+          await sleepLocal(300);
+          desktop = findDesktopNumbers();
+          if (desktop) break;
+        }
       }
     }
   }
@@ -976,31 +1173,43 @@ async function extractRewardsFromEarnPage() {
     await closeOpenDialog();
   }
 
-  const apiJson = await fetchDashboardJson();
-  const apiDailySet = extractApiDailySet(apiJson);
+  const apiJson = await apiPromise;
+  if (!desktop) {
+    const apiDesktop = extractApiDesktop(apiJson);
+    if (apiDesktop) {
+      desktop = apiDesktop;
+      desktopSource = 'api';
+    } else {
+      desktopSource = 'none';
+    }
+  }
 
+  // Phase B: Daily Set Streak
+  let dailySource = 'api';
+  let apiDailySet = extractApiDailySet(apiJson);
   let domDailySet = findDailySetFromDom();
-  if (!domDailySet || domDailySet.items.length === 0) {
-    const dailyTriggerRegex = /daily\s*set(?:\s*streak)?|chuỗi\s*bộ\s*hàng\s*ngày|bộ\s*hàng\s*ngày/i;
-    const targets = Array.from(document.querySelectorAll('button, a, [role="button"], div, span'));
-    const dailyTrigger = targets.find((el) => {
-      const txt = (el.textContent || '').trim();
-      return txt.length > 0 && txt.length < 80 && dailyTriggerRegex.test(txt);
-    });
-    if (dailyTrigger && typeof dailyTrigger.click === 'function') {
-      dailyTrigger.click();
-      const deadlineDaily = Date.now() + 4000;
-      while (Date.now() < deadlineDaily) {
-        await sleepLocal(250);
-        domDailySet = findDailySetFromDom();
-        if (domDailySet && domDailySet.items.length > 0) break;
+
+  if (!apiDailySet || apiDailySet.items.length === 0) {
+    dailySource = 'dom';
+    if (!domDailySet || domDailySet.items.length === 0) {
+      const dailyTriggerRegex = /daily\s*set(?:\s*streak)?|chuỗi\s*bộ\s*hàng\s*ngày|bộ\s*hàng\s*ngày/i;
+      const dailyTrigger = findBestClickable(dailyTriggerRegex, 80);
+      if (dailyTrigger && typeof dailyTrigger.click === 'function') {
+        dailyTrigger.click();
+        const deadlineDaily = Date.now() + 4000;
+        while (Date.now() < deadlineDaily) {
+          await sleepLocal(250);
+          domDailySet = findDailySetFromDom();
+          if (domDailySet && domDailySet.items.length > 0) break;
+        }
+        await closeOpenDialog();
       }
-      await closeOpenDialog();
     }
   }
 
   let dailySet = apiDailySet;
   if (dailySet && domDailySet) {
+    dailySource = 'api+dom';
     const domAllDone = domDailySet.total > 0 && domDailySet.completed >= domDailySet.total;
     const domByTitle = new Map();
     for (const dItem of domDailySet.items || []) {
@@ -1017,38 +1226,44 @@ async function extractRewardsFromEarnPage() {
     dailySet.completed = dailySet.items.filter((i) => i.complete).length;
   } else if (!dailySet && domDailySet) {
     dailySet = domDailySet;
+  } else if (!dailySet) {
+    dailySource = 'none';
   }
 
-  if (extracted) {
-    return { ...extracted, dailySet };
+  if (desktop) {
+    return { ...desktop, dailySet, diag: { desktopSource, dailySource } };
   }
 
-  const uStatus = (apiJson && apiJson.dashboard && apiJson.dashboard.userStatus) || (apiJson && apiJson.userStatus);
-  const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
-  if (Array.isArray(pc) && pc.length > 0) {
-    let p = 0;
-    let m = 0;
-    for (const item of pc) {
-      if (item && typeof item.pointProgress === 'number') p += item.pointProgress;
-      if (item && typeof item.pointProgressMax === 'number') m += item.pointProgressMax;
-    }
-    if (m > 0) {
-      return {
-        ok: true,
-        pointProgress: p,
-        pointProgressMax: m,
-        todayPoints: null,
-        dailySet,
-      };
-    }
+  if (dailySet && Array.isArray(dailySet.items) && dailySet.items.length > 0) {
+    return {
+      ok: true,
+      pointProgress: 0,
+      pointProgressMax: 0,
+      todayPoints: null,
+      dailySet,
+      diag: { desktopSource: 'none', dailySource },
+    };
   }
 
-  return { ok: false, reason: 'not_logged_in', error: 'Chưa đăng nhập Microsoft Rewards.' };
+  return {
+    ok: false,
+    reason: 'not_logged_in',
+    error: 'Chưa đăng nhập Microsoft Rewards.',
+    diag: {
+      path: location.pathname,
+      textLen: (document.body ? document.body.innerText : '').trim().length,
+      hasApi: Boolean(apiJson),
+    },
+  };
 }
 
 async function saveLastRewardsStatus(status) {
   try {
     await chrome.storage.local.set({ [LAST_REWARDS_KEY]: status });
+    const maybePromise = chrome.runtime.sendMessage({ type: 'rewardsUpdated', status });
+    if (maybePromise && typeof maybePromise.catch === 'function') {
+      maybePromise.catch(() => {});
+    }
   } catch (error) {
     console.error('Failed to persist lastRewardsStatus:', error);
   }
@@ -1074,44 +1289,73 @@ async function getCachedRewardsStatusToday() {
 }
 
 /**
- * Waits for an open `rewards.bing.com/earn` tab to finish loading and reads its DOM progress.
+ * Waits for an open `rewards.bing.com/earn` tab to finish SSO redirects & loading,
+ * retrying `executeScript` across transient `login.windows.net`/`login.live.com` redirects.
  * @param {number} tabId - Open tab ID.
  * @param {AbortSignal} [signal] - Optional abort signal.
  * @returns {Promise<object>}
  */
 async function scrapeRewardsDesktopFromTab(tabId, signal) {
-  await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
-  if ((signal && signal.aborted) || tabClosedMidSession) {
-    return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
-  }
+  const deadline = Date.now() + REWARDS_SCRAPE_DEADLINE_MS;
+  await waitForTabComplete(tabId, 5000, signal);
 
-  try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: extractRewardsFromEarnPage,
-    });
-    const raw = results && results[0] && results[0].result;
-    if (!raw || !raw.ok) {
+  let lastErrMsg = '';
+  let hydratedRetries = 0;
+
+  while (Date.now() < deadline) {
+    if ((signal && signal.aborted) || tabClosedMidSession || stopRequested) {
+      return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
+    }
+
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: extractRewardsFromEarnPage,
+      });
+      const raw = results && results[0] && results[0].result;
+
+      if (raw && raw.ok) {
+        const normalized = buildRewardsStatus(raw.pointProgress, raw.pointProgressMax, {
+          todayPoints: raw.todayPoints,
+          dailySet: raw.dailySet,
+        });
+        await saveLastRewardsStatus(normalized);
+        console.log('[Rewards Helper] scrape OK:', raw.diag || {});
+        return normalized;
+      }
+
+      if (raw && raw.reason === 'sso_redirect') {
+        await abortableSleep(800, signal);
+        await waitForTabComplete(tabId, 3000, signal);
+        continue;
+      }
+
+      if (raw && raw.diag && typeof raw.diag.textLen === 'number' && raw.diag.textLen < 80 && hydratedRetries < 2 && deadline - Date.now() > 3000) {
+        hydratedRetries++;
+        await abortableSleep(1000, signal);
+        continue;
+      }
+
+      console.warn('[Rewards Helper] scrape failed:', (raw && raw.diag) || (raw && raw.error) || 'unknown');
       return {
         ok: false,
         reason: (raw && raw.reason) || 'not_logged_in',
         error: (raw && raw.error) || 'Chưa đăng nhập Microsoft Rewards.',
       };
+    } catch (scriptErr) {
+      lastErrMsg = scriptErr && scriptErr.message ? scriptErr.message : String(scriptErr || '');
+      if (deadline - Date.now() <= 800) break;
+      await abortableSleep(800, signal);
+      await waitForTabComplete(tabId, 3000, signal);
     }
-
-    const normalized = buildRewardsStatus(raw.pointProgress, raw.pointProgressMax, {
-      todayPoints: raw.todayPoints,
-      dailySet: raw.dailySet,
-    });
-    await saveLastRewardsStatus(normalized);
-    return normalized;
-  } catch (_scriptErr) {
-    return {
-      ok: false,
-      reason: 'not_logged_in',
-      error: 'Vui lòng đăng nhập Microsoft Rewards trên tab vừa mở rồi thử lại.',
-    };
   }
+
+  console.warn('[Rewards Helper] scrape timed out / SSO required:', lastErrMsg || 'deadline exceeded');
+  return {
+    ok: false,
+    reason: 'not_logged_in',
+    error: 'Vui lòng đăng nhập Microsoft Rewards trên tab vừa mở rồi thử lại.',
+  };
 }
 
 /**

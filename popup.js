@@ -448,6 +448,10 @@ document.addEventListener('DOMContentLoaded', () => {
             : 'Đang kiểm tra Rewards...';
         }
       }
+      if (status.phase === 'checking' && rewardsInfo && openRewardsBtn && openRewardsBtn.style.display === 'block') {
+        rewardsInfo.textContent = 'Đang kiểm tra trực tiếp Rewards & Daily Set...';
+        openRewardsBtn.style.display = 'none';
+      }
     } else {
       statusDisplay.textContent = 'Sẵn sàng';
       statusDisplay.classList.remove('running');
@@ -482,6 +486,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!msg.isRunning) {
         requestRewardsStatus(false);
       }
+    } else if (msg && msg.type === 'rewardsUpdated' && msg.status) {
+      renderRewardsStatus(msg.status);
     }
   });
 
