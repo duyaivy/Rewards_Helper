@@ -1,6 +1,8 @@
 # Rewards Helper — Hướng dẫn cài đặt & sử dụng (v1.3.0)
 
 > 🇬🇧 **English:** Read the English documentation in [**README.md**](README.md).
+>
+> 📘 **Hướng dẫn riêng cho người mới (không cần biết code):** Xem hướng dẫn cài đặt & sử dụng từng bước cực ngắn gọn tại [**HUONG_DAN_SU_DUNG.md**](HUONG_DAN_SU_DUNG.md).
 
 **Rewards Helper** là tiện ích mở rộng (Extension) gọn nhẹ dành cho **Google Chrome** và **Microsoft Edge**, giúp bạn hoàn thành nhanh các nhiệm vụ hằng ngày trên **Microsoft Rewards** chỉ với một nút **Bắt đầu**:
 
@@ -37,6 +39,8 @@
 ---
 
 ## 🚀 Hướng dẫn cài đặt (không cần biết code)
+
+> 📘 Bạn có thể mở bản hướng dẫn tách riêng, dễ đọc hơn cho người mới tại [**HUONG_DAN_SU_DUNG.md**](HUONG_DAN_SU_DUNG.md).
 
 Chỉ mất khoảng **1 phút** để cài xong:
 
