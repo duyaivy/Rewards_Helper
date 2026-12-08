@@ -156,7 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
       startBtn.textContent = `Bắt đầu (${safeCount} lượt)`;
       if (modeHintText) {
         if (IS_EDGE) {
-          modeHintText.textContent = `Edge: Tự chạy Visual → ${safeCount} lượt (Daily Set/Keep earning bấm thủ công)`;
+          modeHintText.textContent = `Edge: tự chạy ${safeCount} lượt · Daily Set bấm tay`;
         } else {
           modeHintText.textContent = hasPriorityTasks
             ? `Ưu tiên Daily Set / Keep earning / Visual → ${safeCount} lượt tự do`
@@ -167,7 +167,7 @@ document.addEventListener('DOMContentLoaded', () => {
       startBtn.textContent = 'Bắt đầu';
       if (modeHintText) {
         if (IS_EDGE) {
-          modeHintText.textContent = 'Edge: Tự chạy Visual & Desktop · Daily Set/Keep earning bấm thủ công';
+          modeHintText.textContent = 'Edge: tự tìm kiếm đủ điểm · Daily Set bấm tay';
         } else {
           modeHintText.textContent = hasPriorityTasks
             ? 'Ưu tiên Daily Set / Keep earning / Visual → Đủ Desktop'
@@ -266,21 +266,19 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    edgeManualCard.style.display = 'block';
+    edgeManualCard.style.display = 'flex';
     const parts = [];
     if (typeof pendingDaily === 'number' && pendingDaily > 0) {
-      parts.push(`${pendingDaily} nhiệm vụ Daily Set`);
+      parts.push(`${pendingDaily} Daily Set`);
     }
     if (typeof pendingKeep === 'number' && pendingKeep > 0) {
-      parts.push(`${pendingKeep} thẻ Keep earning`);
+      parts.push(`${pendingKeep} Keep earning`);
     }
 
     if (parts.length > 0) {
-      edgeManualDesc.textContent =
-        `Microsoft Edge chặn tiện ích tự bấm thẻ trên trang Rewards. Hiện còn ${parts.join(' và ')} cần bạn bấm thủ công tại rewards.bing.com/earn. Khi bấm Bắt đầu, tiện ích sẽ tự chạy Visual Search & Desktop Bing search.`;
+      edgeManualDesc.textContent = `Còn ${parts.join(', ')} — bấm tay trên Edge`;
     } else {
-      edgeManualDesc.textContent =
-        'Microsoft Edge chặn tiện ích tự bấm thẻ trên trang Rewards. Riêng Daily Set và Keep earning cần bạn bấm thủ công tại rewards.bing.com/earn (dùng Google Chrome để tự động hoàn toàn). Tiện ích vẫn tự chạy Visual Search & Desktop Bing search.';
+      edgeManualDesc.textContent = 'Trên Edge cần bấm tay Daily Set & Keep earning';
     }
   }
 
@@ -299,7 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dailySetInfo.textContent = res && res.reason === 'not_logged_in'
         ? 'Đăng nhập Microsoft Rewards để tự kiểm tra 3 nhiệm vụ Daily Set.'
         : isEdge
-          ? 'Trên Microsoft Edge, vui lòng bấm thủ công 3 nhiệm vụ Daily Set tại rewards.bing.com/earn.'
+          ? 'Bấm tay trên Edge (tự động trên Chrome).'
           : 'Ưu tiên hoàn thành 3 nhiệm vụ Daily Set trước khi tìm kiếm tự do.';
       return;
     }
@@ -310,7 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
     dailySetInfo.textContent = allDone
       ? 'Đã hoàn thành tất cả nhiệm vụ Daily Set hôm nay!'
       : isEdge
-        ? `Còn ${ds.remaining} nhiệm vụ — trên Edge vui lòng bấm thủ công tại rewards.bing.com/earn.`
+        ? `Còn ${ds.remaining} nhiệm vụ — bấm tay trên Edge.`
         : `Còn ${ds.remaining} nhiệm vụ chưa xong — sẽ tự động hoàn thành trên Chrome.`;
 
     const items = Array.isArray(ds.items) ? ds.items : [];
@@ -357,7 +355,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!ke) {
         keepEarningBadge.textContent = '--';
         keepEarningBadge.classList.remove('done');
-        keepEarningInfo.textContent = isEdge ? 'Bấm thủ công trên Edge' : 'Ưu tiên các thẻ có điểm';
+        keepEarningInfo.textContent = isEdge ? 'Bấm tay trên Edge' : 'Ưu tiên các thẻ có điểm';
       } else {
         const allKeDone = ke.remaining === 0 && (ke.total > 0 || ke.totalPoints > 0);
         if (ke.totalPoints > 0) {
@@ -369,7 +367,7 @@ document.addEventListener('DOMContentLoaded', () => {
         keepEarningInfo.textContent = allKeDone
           ? 'Đã xong các thẻ có điểm'
           : isEdge
-            ? `Còn ${ke.remaining} thẻ — bấm thủ công trên Edge`
+            ? `Còn ${ke.remaining} thẻ (bấm tay)`
             : `Còn ${ke.remaining} thẻ có điểm`;
       }
     }
