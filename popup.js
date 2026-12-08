@@ -1,5 +1,6 @@
 const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
 const ALLOWED_RUN_MODES = ['auto_desktop', 'manual'];
+const ALLOWED_STEALTH_LEVELS = ['light', 'balanced', 'strict'];
 const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
 const MIN_TABS = 1;
 const MAX_TABS = 100;
@@ -100,6 +101,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const delayModeRadios = document.querySelectorAll('input[name="popupDelayMode"]');
   const fixedDelayWrap = document.getElementById('popupFixedDelayWrap');
   const fixedDelaySecondsInput = document.getElementById('popupFixedDelaySeconds');
+  const antiDetectionEnabledCheckbox = document.getElementById('popupAntiDetectionEnabled');
+  const stealthLevelWrap = document.getElementById('popupStealthLevelWrap');
+  const stealthLevelRadios = document.querySelectorAll('input[name="popupStealthLevel"]');
   const prioritizeDailySetCheckbox = document.getElementById('popupPrioritizeDailySet');
   const autoKeepEarningCheckbox = document.getElementById('popupAutoKeepEarning');
   const autoVisualSearchCheckbox = document.getElementById('popupAutoVisualSearch');
@@ -475,6 +479,8 @@ document.addEventListener('DOMContentLoaded', () => {
         'autoVisualSearch',
         'runInBackground',
         'autoCloseTab',
+        'antiDetectionEnabled',
+        'stealthLevel',
         'useTrendingTopics',
         'trendingSources',
         'customTopics',
@@ -532,6 +538,22 @@ document.addEventListener('DOMContentLoaded', () => {
       if (autoCloseTabCheckbox) {
         autoCloseTabCheckbox.checked = typeof settings.autoCloseTab === 'boolean' ? settings.autoCloseTab : true;
       }
+
+      const antiDetectionEnabled = typeof settings.antiDetectionEnabled === 'boolean'
+        ? settings.antiDetectionEnabled
+        : true;
+      if (antiDetectionEnabledCheckbox) {
+        antiDetectionEnabledCheckbox.checked = antiDetectionEnabled;
+      }
+      if (stealthLevelWrap) {
+        stealthLevelWrap.style.display = antiDetectionEnabled ? 'block' : 'none';
+      }
+      const selectedStealthLevel = ALLOWED_STEALTH_LEVELS.includes(settings.stealthLevel)
+        ? settings.stealthLevel
+        : 'balanced';
+      stealthLevelRadios.forEach((radio) => {
+        radio.checked = radio.value === selectedStealthLevel;
+      });
 
       const activeSources = Array.isArray(settings.trendingSources) && settings.trendingSources.length > 0
         ? settings.trendingSources.filter((id) => ALLOWED_TRENDING_SOURCES.includes(id))
@@ -705,6 +727,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  if (antiDetectionEnabledCheckbox && stealthLevelWrap) {
+    antiDetectionEnabledCheckbox.addEventListener('change', (e) => {
+      stealthLevelWrap.style.display = e.target.checked ? 'block' : 'none';
+    });
+  }
+
   if (saveSettingsBtn) {
     saveSettingsBtn.addEventListener('click', async () => {
       let checkedRunMode = 'auto_desktop';
@@ -733,9 +761,19 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      let checkedStealthLevel = 'balanced';
+      stealthLevelRadios.forEach((radio) => {
+        if (radio.checked) checkedStealthLevel = radio.value;
+      });
+      const stealthLevel = ALLOWED_STEALTH_LEVELS.includes(checkedStealthLevel)
+        ? checkedStealthLevel
+        : 'balanced';
+
       const payload = {
         runMode,
         delayMode,
+        antiDetectionEnabled: antiDetectionEnabledCheckbox ? Boolean(antiDetectionEnabledCheckbox.checked) : true,
+        stealthLevel,
         prioritizeDailySet: prioritizeDailySetCheckbox ? Boolean(prioritizeDailySetCheckbox.checked) : true,
         autoKeepEarning: autoKeepEarningCheckbox ? Boolean(autoKeepEarningCheckbox.checked) : true,
         autoVisualSearch: autoVisualSearchCheckbox ? Boolean(autoVisualSearchCheckbox.checked) : true,

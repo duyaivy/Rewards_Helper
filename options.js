@@ -1,5 +1,6 @@
 const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
 const ALLOWED_RUN_MODES = ['auto_desktop', 'manual'];
+const ALLOWED_STEALTH_LEVELS = ['light', 'balanced', 'strict'];
 const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
 const MIN_TABS = 1;
 const MAX_TABS = 100;
@@ -59,6 +60,14 @@ const UI = {
       autoVisualSearchCheckbox: document.getElementById('autoVisualSearch'),
       runInBackgroundCheckbox: document.getElementById('runInBackground'),
       autoCloseTabCheckbox: document.getElementById('autoCloseTab'),
+      antiDetectionEnabledCheckbox: document.getElementById('antiDetectionEnabled'),
+      stealthSettingsPanelDiv: document.getElementById('stealthSettingsPanel'),
+      stealthLevelRadios: document.querySelectorAll('input[name="stealthLevel"]'),
+      humanTypingCheckbox: document.getElementById('humanTyping'),
+      humanScrollCheckbox: document.getElementById('humanScroll'),
+      humanClickResultCheckbox: document.getElementById('humanClickResult'),
+      humanMicroBreaksCheckbox: document.getElementById('humanMicroBreaks'),
+      naturalizeQueriesCheckbox: document.getElementById('naturalizeQueries'),
       useTrendingTopicsCheckbox: document.getElementById('useTrendingTopics'),
       trendingSourceCheckboxes: document.querySelectorAll('input[name="trendingSource"]'),
       trendingCountBadge: document.getElementById('trendingCountBadge'),
@@ -175,6 +184,42 @@ const UI = {
       this.elements.autoCloseTabCheckbox.checked =
         typeof settings.autoCloseTab === 'boolean' ? settings.autoCloseTab : true;
     }
+    const antiDetectionEnabled =
+      typeof settings.antiDetectionEnabled === 'boolean' ? settings.antiDetectionEnabled : true;
+    if (this.elements.antiDetectionEnabledCheckbox) {
+      this.elements.antiDetectionEnabledCheckbox.checked = antiDetectionEnabled;
+    }
+    if (this.elements.stealthSettingsPanelDiv) {
+      this.elements.stealthSettingsPanelDiv.style.display = antiDetectionEnabled ? 'block' : 'none';
+    }
+    const selectedStealthLevel = ALLOWED_STEALTH_LEVELS.includes(settings.stealthLevel)
+      ? settings.stealthLevel
+      : 'balanced';
+    if (this.elements.stealthLevelRadios) {
+      this.elements.stealthLevelRadios.forEach((radio) => {
+        radio.checked = radio.value === selectedStealthLevel;
+      });
+    }
+    if (this.elements.humanTypingCheckbox) {
+      this.elements.humanTypingCheckbox.checked =
+        typeof settings.humanTyping === 'boolean' ? settings.humanTyping : true;
+    }
+    if (this.elements.humanScrollCheckbox) {
+      this.elements.humanScrollCheckbox.checked =
+        typeof settings.humanScroll === 'boolean' ? settings.humanScroll : true;
+    }
+    if (this.elements.humanClickResultCheckbox) {
+      this.elements.humanClickResultCheckbox.checked =
+        typeof settings.humanClickResult === 'boolean' ? settings.humanClickResult : true;
+    }
+    if (this.elements.humanMicroBreaksCheckbox) {
+      this.elements.humanMicroBreaksCheckbox.checked =
+        typeof settings.humanMicroBreaks === 'boolean' ? settings.humanMicroBreaks : true;
+    }
+    if (this.elements.naturalizeQueriesCheckbox) {
+      this.elements.naturalizeQueriesCheckbox.checked =
+        typeof settings.naturalizeQueries === 'boolean' ? settings.naturalizeQueries : true;
+    }
     if (this.elements.useTrendingTopicsCheckbox) {
       this.elements.useTrendingTopicsCheckbox.checked =
         typeof settings.useTrendingTopics === 'boolean' ? settings.useTrendingTopics : true;
@@ -272,6 +317,33 @@ const UI = {
     const autoCloseTab = this.elements.autoCloseTabCheckbox
       ? Boolean(this.elements.autoCloseTabCheckbox.checked)
       : true;
+    const antiDetectionEnabled = this.elements.antiDetectionEnabledCheckbox
+      ? Boolean(this.elements.antiDetectionEnabledCheckbox.checked)
+      : true;
+    let checkedStealthLevel = 'balanced';
+    if (this.elements.stealthLevelRadios) {
+      this.elements.stealthLevelRadios.forEach((radio) => {
+        if (radio.checked) checkedStealthLevel = radio.value;
+      });
+    }
+    const stealthLevel = ALLOWED_STEALTH_LEVELS.includes(checkedStealthLevel)
+      ? checkedStealthLevel
+      : 'balanced';
+    const humanTyping = this.elements.humanTypingCheckbox
+      ? Boolean(this.elements.humanTypingCheckbox.checked)
+      : true;
+    const humanScroll = this.elements.humanScrollCheckbox
+      ? Boolean(this.elements.humanScrollCheckbox.checked)
+      : true;
+    const humanClickResult = this.elements.humanClickResultCheckbox
+      ? Boolean(this.elements.humanClickResultCheckbox.checked)
+      : true;
+    const humanMicroBreaks = this.elements.humanMicroBreaksCheckbox
+      ? Boolean(this.elements.humanMicroBreaksCheckbox.checked)
+      : true;
+    const naturalizeQueries = this.elements.naturalizeQueriesCheckbox
+      ? Boolean(this.elements.naturalizeQueriesCheckbox.checked)
+      : true;
     const useTrendingTopics = this.elements.useTrendingTopicsCheckbox
       ? Boolean(this.elements.useTrendingTopicsCheckbox.checked)
       : true;
@@ -285,6 +357,13 @@ const UI = {
       autoVisualSearch,
       runInBackground,
       autoCloseTab,
+      antiDetectionEnabled,
+      stealthLevel,
+      humanTyping,
+      humanScroll,
+      humanClickResult,
+      humanMicroBreaks,
+      naturalizeQueries,
       useTrendingTopics,
     };
   },
@@ -428,6 +507,13 @@ const App = {
         'autoVisualSearch',
         'runInBackground',
         'autoCloseTab',
+        'antiDetectionEnabled',
+        'stealthLevel',
+        'humanTyping',
+        'humanScroll',
+        'humanClickResult',
+        'humanMicroBreaks',
+        'naturalizeQueries',
         'useTrendingTopics',
         'trendingSources',
         'runLogs',
@@ -483,6 +569,11 @@ const App = {
         UI.elements.fixedDelaySettingDiv.style.display = e.target.value === 'fixed' ? 'block' : 'none';
       });
     });
+    if (UI.elements.antiDetectionEnabledCheckbox && UI.elements.stealthSettingsPanelDiv) {
+      UI.elements.antiDetectionEnabledCheckbox.addEventListener('change', (e) => {
+        UI.elements.stealthSettingsPanelDiv.style.display = e.target.checked ? 'block' : 'none';
+      });
+    }
 
     if (UI.elements.clearLogsBtn) UI.elements.clearLogsBtn.addEventListener('click', this.handleClearLogs.bind(this));
     if (UI.elements.resetSeenBtn) UI.elements.resetSeenBtn.addEventListener('click', this.handleResetSeenTopics.bind(this));
@@ -509,6 +600,13 @@ const App = {
       autoVisualSearch,
       runInBackground,
       autoCloseTab,
+      antiDetectionEnabled,
+      stealthLevel,
+      humanTyping,
+      humanScroll,
+      humanClickResult,
+      humanMicroBreaks,
+      naturalizeQueries,
       useTrendingTopics,
     } = UI.getGeneralSettings();
     if (runMode === 'manual' && (!Number.isInteger(tabsToOpen) || tabsToOpen < MIN_TABS || tabsToOpen > MAX_TABS)) {
@@ -529,6 +627,13 @@ const App = {
       autoVisualSearch,
       runInBackground,
       autoCloseTab,
+      antiDetectionEnabled,
+      stealthLevel,
+      humanTyping,
+      humanScroll,
+      humanClickResult,
+      humanMicroBreaks,
+      naturalizeQueries,
       useTrendingTopics,
     };
     if (Number.isInteger(tabsToOpen) && tabsToOpen >= MIN_TABS && tabsToOpen <= MAX_TABS) {

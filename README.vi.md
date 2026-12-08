@@ -1,4 +1,4 @@
-# Rewards Helper — Hướng dẫn cài đặt & sử dụng (v1.3.0)
+# Rewards Helper — Hướng dẫn cài đặt & sử dụng (v1.4.0)
 
 > 🇬🇧 **English:** Read the English documentation in [**README.md**](README.md).
 >
@@ -6,6 +6,7 @@
 
 **Rewards Helper** là tiện ích mở rộng (Extension) gọn nhẹ dành cho **Google Chrome** và **Microsoft Edge**, giúp bạn hoàn thành nhanh các nhiệm vụ hằng ngày trên **Microsoft Rewards** chỉ với một nút **Bắt đầu**:
 
+- **Chế độ chống bị quét · Mô phỏng người dùng thật (Mới ở v1.4.0):** Gõ từng ký tự trực tiếp vào ô tìm kiếm Bing để Bing tự tạo tham số thật, cuộn chuột đa nhịp & di chuột tự nhiên, click ngẫu nhiên vào trang kết quả rồi dừng đọc & quay lại, tự nhiên hóa truy vấn dài, và tự nghỉ giải lao ngắn chống cooldown (3 mức: *Nhẹ*, *Cân bằng*, *An toàn cao*).
 - **Tự kiểm tra điểm Desktop Bing search** (`0/90`, `21/90`, `0/150`...) và tự tìm kiếm vừa đủ số lượt còn thiếu trong ngày.
 - **Ưu tiên làm các mục thưởng trước:** **Daily Set Streak** (3 nhiệm vụ mỗi ngày) → **Keep earning** (chỉ các thẻ có điểm, bỏ qua thẻ quảng cáo 0 điểm) → **Visual Search Streak** (tự lấy ảnh từ báo Việt Nam).
 - **Tự động cập nhật từ khóa tin nóng mỗi ngày** từ VnExpress, Tuổi Trẻ, Dân Trí, Google Trends VN và Google News VN để lượt tìm kiếm tự nhiên, không trùng lặp.
@@ -98,6 +99,11 @@ Chỉ mất khoảng **1 phút** để cài xong:
 - **Cơ chế delay (thời gian nghỉ giữa các lượt):**
   - *Ngẫu nhiên 5–20s (mặc định — khuyên dùng):* Mô phỏng nhịp tìm kiếm tự nhiên, hạn chế bị Bing giới hạn điểm.
   - *Cố định (1–25s)* hoặc *Ngay lập tức*: Chạy nhanh hơn nếu bạn muốn.
+- **Chống bị quét (Mô phỏng người dùng thật — mặc định bật):**
+  - *Nhẹ (Nhanh):* Gõ từ khóa trực tiếp vào ô Bing, cuộn nhẹ & nghỉ ngắn.
+  - *Cân bằng (Khuyên dùng):* Gõ tự nhiên, cuộn chuột đa nhịp & di chuột, click ngẫu nhiên ~45% kết quả tự nhiên rồi dừng đọc & quay lại, nghỉ giải lao ngắn mỗi 4–6 lượt.
+  - *An toàn cao (Chống cooldown):* Đọc kỹ hơn, click ~65% kết quả, nghỉ giải lao dài hơn mỗi 3–4 lượt để hạn chế tối đa cooldown 15 phút.
+  - Có thể bật/tắt chi tiết từng hành vi (gõ phím, cuộn trang, click kết quả, nghỉ giải lao, tự nhiên hóa từ khóa) trong **Dashboard ↗**.
 - **Các công tắc tiện ích:**
   - Ưu tiên làm Daily Set / Keep earning / Visual Search trước.
   - Tự lấy tin hot báo chí hôm nay.
@@ -125,11 +131,11 @@ Bấm nút **Dashboard ↗** ở góc trên bên phải popup để mở giao di
 - **Vì sao hiện `21 / 90` nhưng chỉ chạy `23` lượt tìm kiếm?**
   - Vì `21/90` là **số điểm**, mỗi lượt tìm kiếm hợp lệ trên Bing được cộng **3 điểm** (hoặc **5 điểm** ở khu vực hạn mức 150 điểm). Còn thiếu `69` điểm ÷ `3` = đúng `23` lượt tìm kiếm.
 - **Chạy xong vài lượt mà điểm chưa tăng hết?**
-  - Bing đôi khi áp dụng thời gian nghỉ ngắn (cooldown) giữa các đợt tìm kiếm. Bạn chỉ cần đợi vài phút rồi bấm **Bắt đầu** lại, tiện ích sẽ tự tìm nốt phần còn thiếu.
+  - Bing đôi khi áp dụng thời gian nghỉ ngắn (cooldown 15 phút) giữa các đợt tìm kiếm. Bạn hãy chuyển sang mức bảo vệ **An toàn cao** trong tab **Tùy chọn**, đợi khoảng 15 phút rồi bấm **Bắt đầu** lại, tiện ích sẽ tự tìm nốt phần còn thiếu.
 - **Vì sao có thẻ Daily Set không tự xong được trên Chrome?**
   - Một số ít ngày có thẻ dạng **trắc nghiệm (Quiz/Poll)** yêu cầu chọn đáp án; bạn chỉ cần mở `rewards.bing.com/earn` chọn đáp án cho thẻ đó.
 - **Tiện ích có an toàn không?**
-  - Hoàn toàn mã nguồn mở, không cần quyền đọc tab khác (`"tabs"`) hay chạy nền hẹn giờ (`"alarms"`), chỉ dùng quyền lưu cài đặt cục bộ (`storage`) và kết nối tới `rewards.bing.com` cùng 5 trang báo RSS chính thống.
+  - Hoàn toàn mã nguồn mở, không cần quyền đọc tab khác (`"tabs"`) hay chạy nền hẹn giờ (`"alarms"`), chỉ dùng quyền lưu cài đặt cục bộ (`storage`), chạy script cục bộ trên `rewards.bing.com` và `bing.com` (để giả lập gõ, cuộn trang & click kết quả trên Bing) cùng 5 trang báo RSS chính thống.
 
 ---
 
@@ -140,6 +146,8 @@ Nếu bạn quen dùng dòng lệnh và muốn chạy tự động toàn bộ (k
 ```bash
 npm install -D playwright && npx playwright install chromium
 node scripts/playwright-rewards.mjs --run
+# Hoặc chọn mức chống bị quét cao hơn (mặc định balanced; thêm --no-stealth để tắt):
+node scripts/playwright-rewards.mjs --run --stealth=strict
 ```
 
 ## 📄 Giấy phép

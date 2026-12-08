@@ -44,6 +44,8 @@ Options:
   --profile=<dir>       Thư mục profile lưu phiên đăng nhập (mặc định: ~/.rewards-helper-pw-profile)
   --delay-min=<sec>     Độ trễ tối thiểu giữa các lượt (mặc định: 5)
   --delay-max=<sec>     Độ trễ tối đa giữa các lượt (mặc định: 20)
+  --stealth=<level>     Chế độ chống bị quét: light | balanced | strict (mặc định: balanced)
+  --no-stealth          Tắt mô phỏng người dùng thật (nhảy URL trực tiếp như bản cũ)
   --headless            Chạy ẩn (chỉ dùng khi profile đã đăng nhập sẵn)
   --help                Hiển thị hướng dẫn này
 `);
@@ -56,6 +58,8 @@ function parseArgs(argv) {
     profileDir: path.join(os.homedir(), '.rewards-helper-pw-profile'),
     delayMinSec: 5,
     delayMaxSec: 20,
+    stealth: true,
+    stealthLevel: 'balanced',
     help: false,
   };
 
@@ -64,7 +68,14 @@ function parseArgs(argv) {
     else if (arg === '--inspect') opts.mode = 'inspect';
     else if (arg === '--run') opts.mode = 'run';
     else if (arg === '--headless') opts.headless = true;
-    else if (arg.startsWith('--profile=')) opts.profileDir = path.resolve(arg.slice('--profile='.length));
+    else if (arg === '--no-stealth') opts.stealth = false;
+    else if (arg.startsWith('--stealth=')) {
+      const lvl = arg.slice('--stealth='.length).trim().toLowerCase();
+      if (lvl === 'light' || lvl === 'balanced' || lvl === 'strict') {
+        opts.stealth = true;
+        opts.stealthLevel = lvl;
+      }
+    } else if (arg.startsWith('--profile=')) opts.profileDir = path.resolve(arg.slice('--profile='.length));
     else if (arg.startsWith('--delay-min=')) {
       const n = Number(arg.slice('--delay-min='.length));
       if (Number.isFinite(n) && n >= 1 && n <= 60) opts.delayMinSec = n;
@@ -233,6 +244,148 @@ function sanitizeRewardsTaskUrl(rawUrl) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+const randHex = (len = 32) => {
+  const hex = '0123456789ABCDEF';
+  let out = '';
+  for (let i = 0; i < len; i++) out += hex[Math.floor(Math.random() * hex.length)];
+  return out;
+};
+
+function humanSkewedRandInt(min, max) {
+  if (max <= min) return min;
+  const bell = (Math.random() + Math.random()) / 2;
+  const skewed = Math.pow(bell, 1.15);
+  return Math.max(min, Math.min(max, Math.round(min + skewed * (max - min))));
+}
+
+const STEALTH_PROFILES = {
+  light: {
+    typingMinMs: 25, typingMaxMs: 70,
+    initialReadMinMs: 700, initialReadMaxMs: 1500,
+    scrollStepsMin: 1, scrollStepsMax: 2, scrollPxMin: 180, scrollPxMax: 420,
+    scrollPauseMinMs: 500, scrollPauseMaxMs: 1200, scrollBackChance: 0.15,
+    clickResultChance: 0.22, dwellMinMs: 2500, dwellMaxMs: 4800,
+    breakEveryMin: 6, breakEveryMax: 8, breakMinMs: 8000, breakMaxMs: 16000,
+  },
+  balanced: {
+    typingMinMs: 40, typingMaxMs: 115,
+    initialReadMinMs: 1200, initialReadMaxMs: 2800,
+    scrollStepsMin: 2, scrollStepsMax: 4, scrollPxMin: 200, scrollPxMax: 520,
+    scrollPauseMinMs: 750, scrollPauseMaxMs: 2100, scrollBackChance: 0.3,
+    clickResultChance: 0.45, dwellMinMs: 3800, dwellMaxMs: 8200,
+    breakEveryMin: 4, breakEveryMax: 6, breakMinMs: 15000, breakMaxMs: 32000,
+  },
+  strict: {
+    typingMinMs: 55, typingMaxMs: 145,
+    initialReadMinMs: 1800, initialReadMaxMs: 4000,
+    scrollStepsMin: 3, scrollStepsMax: 5, scrollPxMin: 180, scrollPxMax: 480,
+    scrollPauseMinMs: 1100, scrollPauseMaxMs: 2800, scrollBackChance: 0.4,
+    clickResultChance: 0.65, dwellMinMs: 5200, dwellMaxMs: 11500,
+    breakEveryMin: 3, breakEveryMax: 4, breakMinMs: 25000, breakMaxMs: 52000,
+  },
+};
+
+function naturalizeSearchQuery(rawQuery) {
+  const original = String(rawQuery || '').trim();
+  if (original.length < 4) return original;
+  let q = original
+    .replace(/^(?:\[[^\]]{1,24}\]|\([^)]{1,24}\))\s*/g, '')
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (q.length > 55) {
+    const words = q.split(/\s+/).filter(Boolean);
+    if (words.length > 6) {
+      const trimmed = words.slice(0, randInt(5, 9)).join(' ').replace(/[,:;–—-]+$/, '').trim();
+      if (trimmed.length >= 12) q = trimmed;
+    }
+  }
+  const roll = Math.random();
+  if (roll < 0.35) q = q.toLowerCase();
+  else if (roll < 0.55 && q.length > 1) q = q.charAt(0).toLowerCase() + q.slice(1);
+  return q.length >= 3 ? q : original;
+}
+
+async function humanTypeAndSearch(page, query, profile) {
+  try {
+    const url = page.url();
+    if (!/^https:\/\/(?:www\.)?bing\.com\//i.test(url)) {
+      await page.goto('https://www.bing.com/', { waitUntil: 'domcontentloaded' });
+      await sleep(randInt(500, 1200));
+    }
+    const input = page.locator('#sb_form_q, form#sb_form textarea[name="q"], form#sb_form input[name="q"]').first();
+    await input.waitFor({ state: 'visible', timeout: 5000 });
+    await input.click();
+    await sleep(randInt(150, 350));
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+    await page.keyboard.press('Backspace');
+    await sleep(randInt(120, 260));
+    await page.keyboard.type(query, { delay: randInt(profile.typingMinMs, profile.typingMaxMs) });
+    await sleep(randInt(400, 1000));
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => null),
+      page.keyboard.press('Enter'),
+    ]);
+    return true;
+  } catch (_err) {
+    const cleanUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}&form=QBLH&sp=-1&lq=0&qs=n&sk=&cvid=${randHex(32)}`;
+    await page.goto(cleanUrl, { waitUntil: 'domcontentloaded' });
+    return false;
+  }
+}
+
+async function humanEngageSerp(context, page, profile) {
+  await sleep(randInt(profile.initialReadMinMs, profile.initialReadMaxMs));
+  const steps = randInt(profile.scrollStepsMin, profile.scrollStepsMax);
+  for (let s = 0; s < steps; s++) {
+    const deltaY = randInt(profile.scrollPxMin, profile.scrollPxMax);
+    await page.mouse.wheel(0, deltaY);
+    await page.mouse.move(randInt(180, 920), randInt(150, 680), { steps: randInt(4, 10) }).catch(() => {});
+    await sleep(humanSkewedRandInt(profile.scrollPauseMinMs, profile.scrollPauseMaxMs));
+  }
+  if (Math.random() < profile.scrollBackChance) {
+    await page.mouse.wheel(0, -randInt(140, 340));
+    await sleep(randInt(500, 1200));
+  }
+
+  if (Math.random() < profile.clickResultChance) {
+    const targetHref = await page.evaluate(() => {
+      const blocked = /\.(?:pdf|zip|rar|exe|dmg|msi|apk)($|\?)/i;
+      const links = Array.from(document.querySelectorAll('#b_results li.b_algo h2 a[href]')).filter((a) => {
+        if (a.closest('.b_ad, .b_adTop, .b_adBottom, [data-ad]')) return false;
+        const r = a.getBoundingClientRect();
+        return r.width > 12 && r.height > 8 && /^https?:\/\//i.test(a.href) && !blocked.test(a.href);
+      });
+      if (links.length === 0) return '';
+      const chosen = links[Math.floor(Math.random() * Math.min(links.length, 4))];
+      chosen.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      chosen.setAttribute('data-rh-pick', '1');
+      return chosen.href;
+    }).catch(() => '');
+
+    if (targetHref) {
+      await sleep(randInt(350, 750));
+      const picked = page.locator('a[data-rh-pick="1"]').first();
+      const serpUrl = page.url();
+      const popupPromise = context.waitForEvent('page', { timeout: 3000 }).catch(() => null);
+      await picked.click({ timeout: 4000 }).catch(() => {});
+      const popup = await popupPromise;
+      const dwellMs = humanSkewedRandInt(profile.dwellMinMs, profile.dwellMaxMs);
+      if (popup) {
+        await popup.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {});
+        await sleep(dwellMs);
+        await popup.close().catch(() => {});
+      } else {
+        await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {});
+        await sleep(dwellMs);
+        await page.goBack({ waitUntil: 'domcontentloaded', timeout: 6000 }).catch(async () => {
+          await page.goto(serpUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
+        });
+      }
+      await sleep(randInt(700, 1600));
+    }
+  }
+}
 
 async function waitForRewardsLogin(page) {
   await page.goto('https://rewards.bing.com/earn', { waitUntil: 'domcontentloaded' });
@@ -397,11 +550,33 @@ async function main() {
 
     // Phase 4: Free Bing searches
     const shuffled = rss.topics.slice().sort(() => Math.random() - 0.5).slice(0, remainingSearches);
+    const profile = STEALTH_PROFILES[opts.stealthLevel] || STEALTH_PROFILES.balanced;
+    let searchesSinceBreak = 0;
+    let nextBreakAfter = randInt(profile.breakEveryMin, profile.breakEveryMax);
+
     for (let i = 0; i < shuffled.length; i++) {
-      const q = shuffled[i];
-      console.log(`[Desktop ${i + 1}/${shuffled.length}] ${q}`);
-      await page.goto(buildBingSearchUrl(q), { waitUntil: 'domcontentloaded' });
-      if (i < shuffled.length - 1) await stepDelay();
+      const rawQ = shuffled[i];
+      const q = opts.stealth ? naturalizeSearchQuery(rawQ) : rawQ;
+      console.log(`[Desktop ${i + 1}/${shuffled.length}] ${q}${opts.stealth ? ` (stealth:${opts.stealthLevel})` : ''}`);
+      if (opts.stealth) {
+        await humanTypeAndSearch(page, q, profile);
+        await humanEngageSerp(context, page, profile);
+        if (i < shuffled.length - 1) {
+          searchesSinceBreak++;
+          if (searchesSinceBreak >= nextBreakAfter) {
+            searchesSinceBreak = 0;
+            nextBreakAfter = randInt(profile.breakEveryMin, profile.breakEveryMax);
+            const breakMs = humanSkewedRandInt(profile.breakMinMs, profile.breakMaxMs);
+            console.log(`  ↳ Nghỉ giải lao tự nhiên ${Math.round(breakMs / 1000)}s...`);
+            await sleep(breakMs);
+          } else {
+            await sleep(humanSkewedRandInt(opts.delayMinSec * 1000, opts.delayMaxSec * 1000));
+          }
+        }
+      } else {
+        await page.goto(buildBingSearchUrl(q), { waitUntil: 'domcontentloaded' });
+        if (i < shuffled.length - 1) await stepDelay();
+      }
     }
 
     console.log('Hoàn thành toàn bộ phiên Playwright!');

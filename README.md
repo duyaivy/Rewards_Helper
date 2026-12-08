@@ -18,6 +18,11 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 
 ## ✨ Key Features
 
+- **Anti-Detection · Human Behavior Simulation Engine (v1.4.0, Enabled by Default):**
+  - **3 Protection Levels (`light`, `balanced`, `strict`)** + granular toggles in Dashboard (`antiDetectionEnabled`, `stealthLevel`, `humanTyping`, `humanScroll`, `humanClickResult`, `humanMicroBreaks`, `naturalizeQueries`).
+  - **Real Search Box Typing (`#sb_form_q`):** Types queries character-by-character directly into Bing's search box (with background-tab throttling protection and clean URL fallback) so Bing itself generates authentic `cvid`, `FORM`, `qs`, `pq`, and `Referer` values.
+  - **Organic On-Page Reading & Result Clicks:** Performs initial reading pauses, multi-step smooth scrolling (`wheel` events), occasional scroll-back-up, pointer hovers over results, and randomly clicks a non-ad organic result (`#b_results li.b_algo h2 a`), dwells naturally on the page, and returns cleanly to Bing.
+  - **Human Pacing & Query Naturalization:** Uses bell-skewed random delays, automatic MV3 keep-alive micro-breaks every few searches to avoid 15-minute cooldowns, and shortens/lowercases overly long RSS headlines naturally.
 - **Priority Rewards Tasks Before Free Searches (Enabled by Default):**
   1. **Daily Set Streak (`prioritizeDailySet: true`):** Reads today's 3 Daily Set activities directly from `https://rewards.bing.com/earn` Next.js RSC data (plus `/api/getuserinfo?type=1` supplement). On **Google Chrome**, completes uncompleted cards by invoking the same-origin Next.js `reportActivity` Server Action directly on `rewards.bing.com/earn` (**without redirecting the tab to destination links**). On **Microsoft Edge** (which blocks extension scripting on `rewards.bing.com`), displays a clear on-screen manual notice with a quick-open button and proceeds straight to Visual Search & Desktop Bing search.
   2. **Keep earning (`autoKeepEarning: true`):** Scans the **Keep earning** `activityCards` and completes uncompleted, unlocked **point-giving** offers via in-page `reportActivity` on Chrome (strictly skipping 0-point promotional cards like Bing Wallpaper or Referrals; manual notice on Edge).
@@ -37,7 +42,7 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 - **Standalone Playwright Runner & Inspector (`scripts/playwright-rewards.mjs`):**
   - Prefer running in a persistent Playwright Chromium profile (sign in once, reuse session anytime) or inspecting live `rewards.bing.com/earn` DOM/API structure:
     - `node scripts/playwright-rewards.mjs --inspect` — Opens `rewards.bing.com/earn`, waits for sign-in if needed, and writes a redacted DOM/API report to `scripts/rewards-debug-report.json`.
-    - `node scripts/playwright-rewards.mjs --run` — Runs the full priority workflow (`Daily Set` → `Keep earning` → `Visual Search` → `Desktop Bing search`) with random `5`–`20`s delays.
+    - `node scripts/playwright-rewards.mjs --run [--stealth=light|balanced|strict] [--no-stealth]` — Runs the full priority workflow (`Daily Set` → `Keep earning` → `Visual Search` → `Desktop Bing search`) with human-like typing, scrolling, organic result clicks, and micro-breaks enabled by default (`balanced`).
 - **Manual Execution Only & Low-Memory Single-Tab Design:** No automatic daily scheduling or auto-start on browser launch; creates **only 1 tab** per session and cleans up all event listeners/timers promptly.
 - **Background Tab, Random Delay & Auto-Close Defaults:**
   - `runInBackground` (enabled by default): Opens the session tab with `active: false`.
@@ -45,7 +50,7 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
   - `autoCloseTab` (enabled by default): Waits for the final search page to finish loading and automatically closes the tab when finished.
 - **Pre-Seeded & Custom Topics + 7-Day Logs:**
   - Pre-populates **20 ready-to-use Vietnamese sample topics** (`DEFAULT_CUSTOM_TOPICS`), accepts `.txt` uploads (`1 MB` / `5,000` topics), tracks `seenTopics` (skipping `[Daily] `, `[Keep] `, `[Visual] ` log entries), and keeps 7-day activity logs.
-- **Privacy & Least Privilege:** Requests only `"permissions": ["storage", "scripting"]` and strictly scoped `"host_permissions"` for `rewards.bing.com` and the 5 official RSS hosts (no `"tabs"` or `"alarms"`), restricts task links to official Microsoft Rewards HTTPS domains (`bing.com`, `msn.com`, `microsoft.com`, `microsoftstart.com`), and collects zero telemetry.
+- **Privacy & Least Privilege:** Requests only `"permissions": ["storage", "scripting"]` and strictly scoped `"host_permissions"` for `rewards.bing.com`, `bing.com` / `www.bing.com` (for in-page human search simulation), and the 5 official RSS hosts (no `"tabs"`, no `"alarms"`, no `<all_urls>`), restricts task links to official Microsoft Rewards HTTPS domains (`bing.com`, `msn.com`, `microsoft.com`, `microsoftstart.com`), and collects zero telemetry.
 
 ## 🚀 Installation
 
@@ -62,19 +67,19 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 
 1. **All-in-One 3-Tab Popup Mini-App (`380px`):**
    - **Tab 1 (`Điều khiển`):** Shows **Desktop Bing search** (`pointProgress/pointProgressMax`, `↻` live check button), **Daily Set Streak** (`completed/total` + 3-task checklist), compact **Keep earning** & **Visual Search** status cards, live phase progress, and the single **Bắt đầu** button.
-   - **Tab 2 (`Tùy chọn`):** Switch between `auto_desktop` and `manual`, choose delay mode (`immediate`, `fixed` `1`–`25`s, `random` `5`–`20`s), and toggle `prioritizeDailySet`, `autoKeepEarning`, `autoVisualSearch`, `useTrendingTopics`, `runInBackground`, and `autoCloseTab`.
+   - **Tab 2 (`Tùy chọn`):** Switch between `auto_desktop` and `manual`, choose delay mode (`immediate`, `fixed` `1`–`25`s, `random` `5`–`20`s), toggle **Anti-Detection** (`antiDetectionEnabled`) and its protection level (`light`, `balanced`, `strict`), and toggle `prioritizeDailySet`, `autoKeepEarning`, `autoVisualSearch`, `useTrendingTopics`, `runInBackground`, and `autoCloseTab`.
    - **Tab 3 (`Tin hot & Chủ đề`):** Toggle the 5 official RSS sources, refresh/preview hot topics, edit custom topics, or restore the 20 sample topics.
    - Click **Dashboard ↗** in the header anytime to open the full left-sidebar Dashboard (`options.html`).
 
 2. **Full Left-Sidebar Dashboard (`options.html`):**
-   - **Cài đặt chung:** Full-width configuration for run mode, delays, Daily Set / Keep earning / Visual Search priority, trending news, background tab, and auto-close.
+   - **Cài đặt chung:** Full-width configuration for run mode, delays, Anti-Detection stealth levels & granular toggles (`humanTyping`, `humanScroll`, `humanClickResult`, `humanMicroBreaks`, `naturalizeQueries`), Daily Set / Keep earning / Visual Search priority, trending news, background tab, and auto-close.
    - **Tin hot & Chủ đề:** Manage RSS sources, preview/copy trending keywords, edit custom topics, or upload a `.txt` file.
    - **Nhật ký:** Inspect 7-day run history (including `[Daily]`, `[Keep]`, `[Visual]`, and free searches), clear logs, or reset used topics.
    - **Giới thiệu:** View extension version, author (`duyaivy`), and changelog.
 
 ## 🛠️ Development
 
-- **`manifest.json`**: Manifest V3 configuration using PNG icons, `"permissions": ["storage", "scripting"]`, and scoped `"host_permissions"` for `rewards.bing.com` and the 5 RSS feeds.
+- **`manifest.json`**: Manifest V3 configuration using PNG icons, `"permissions": ["storage", "scripting"]`, and scoped `"host_permissions"` for `rewards.bing.com`, `www.bing.com` / `bing.com`, and the 5 RSS feeds.
 - **`background.js`**: Service worker handling direct `/earn` Next.js RSC fetch & parsing (`parseEarnHtmlRsc`, `fetchRewardsStatusDirectly`, `fetchRewardsApiSupplemental`, `normalizeDailySet`, `normalizeKeepEarning`, `normalizeVisualSearch`, plus Chrome DOM fallback `extractRewardsFromEarnPage`), dynamic Next-Action discovery & Chrome in-page activity reporting (`discoverReportActivityActionId`, `reportRewardsActivityInPage`, `runActivityTasksOnTab` without link redirects, with Edge manual skipping), Visual Search & auto-topup loops (`runVisualSearchOnTab`, `runAutoDesktopSession`, `runManualWithDailySetFirst`), shared navigation (`navigateSearchBatch`), RSS title + image fetching/caching (`getTrendingNewsTopics`, `parseRssTitles`, `parseRssImages`, `getNewsImageUrlForVisualSearch`), MV3 `chrome.storage.session` reconciliation, and sender-validated message handling.
 - **`options.js` / `options.html`**: Warm Minimal left-sidebar Dashboard (`UI`, `Storage`, `App`) using strict `document.createElement` + `textContent` (zero `innerHTML`), `chrome.runtime.lastError` rejections, and integer validation.
 - **`popup.js` / `popup.html`**: Warm Minimal 3-tab mini-app (`Điều khiển`, `Tùy chọn`, `Tin hot & Chủ đề`) with Desktop Bing search, Daily Set Streak, Keep earning, Visual Search cards, `Dashboard ↗` launcher, status polling, `rewardsUpdated` live refresh, and `pagehide` cleanup (zero `innerHTML`).

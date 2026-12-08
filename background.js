@@ -1,5 +1,102 @@
 const ALLOWED_DELAY_MODES = new Set(['immediate', 'fixed', 'random']);
 const ALLOWED_RUN_MODES = new Set(['auto_desktop', 'manual']);
+const ALLOWED_STEALTH_LEVELS = new Set(['light', 'balanced', 'strict']);
+const BING_HOME_URL = 'https://www.bing.com/';
+const STEALTH_PROFILES = {
+  light: {
+    typingMinMs: 25,
+    typingMaxMs: 70,
+    wordPauseMinMs: 60,
+    wordPauseMaxMs: 160,
+    typoChance: 0.04,
+    submitPauseMinMs: 250,
+    submitPauseMaxMs: 650,
+    initialReadMinMs: 700,
+    initialReadMaxMs: 1500,
+    scrollStepsMin: 1,
+    scrollStepsMax: 2,
+    scrollPxMin: 180,
+    scrollPxMax: 420,
+    scrollPauseMinMs: 500,
+    scrollPauseMaxMs: 1200,
+    scrollBackChance: 0.15,
+    hoverChance: 0.45,
+    paaClickChance: 0.08,
+    clickResultChance: 0.22,
+    dwellMinMs: 2500,
+    dwellMaxMs: 4800,
+    postReturnMinMs: 600,
+    postReturnMaxMs: 1200,
+    breakEveryMin: 6,
+    breakEveryMax: 8,
+    breakMinMs: 8000,
+    breakMaxMs: 16000,
+    randomDelayMinMs: 3500,
+    randomDelayMaxMs: 11000,
+  },
+  balanced: {
+    typingMinMs: 40,
+    typingMaxMs: 115,
+    wordPauseMinMs: 90,
+    wordPauseMaxMs: 240,
+    typoChance: 0.08,
+    submitPauseMinMs: 450,
+    submitPauseMaxMs: 1150,
+    initialReadMinMs: 1200,
+    initialReadMaxMs: 2800,
+    scrollStepsMin: 2,
+    scrollStepsMax: 4,
+    scrollPxMin: 200,
+    scrollPxMax: 520,
+    scrollPauseMinMs: 750,
+    scrollPauseMaxMs: 2100,
+    scrollBackChance: 0.3,
+    hoverChance: 0.7,
+    paaClickChance: 0.15,
+    clickResultChance: 0.45,
+    dwellMinMs: 3800,
+    dwellMaxMs: 8200,
+    postReturnMinMs: 900,
+    postReturnMaxMs: 2000,
+    breakEveryMin: 4,
+    breakEveryMax: 6,
+    breakMinMs: 15000,
+    breakMaxMs: 32000,
+    randomDelayMinMs: 5000,
+    randomDelayMaxMs: 16000,
+  },
+  strict: {
+    typingMinMs: 55,
+    typingMaxMs: 145,
+    wordPauseMinMs: 130,
+    wordPauseMaxMs: 340,
+    typoChance: 0.11,
+    submitPauseMinMs: 650,
+    submitPauseMaxMs: 1600,
+    initialReadMinMs: 1800,
+    initialReadMaxMs: 4000,
+    scrollStepsMin: 3,
+    scrollStepsMax: 5,
+    scrollPxMin: 180,
+    scrollPxMax: 480,
+    scrollPauseMinMs: 1100,
+    scrollPauseMaxMs: 2800,
+    scrollBackChance: 0.4,
+    hoverChance: 0.85,
+    paaClickChance: 0.22,
+    clickResultChance: 0.65,
+    dwellMinMs: 5200,
+    dwellMaxMs: 11500,
+    postReturnMinMs: 1200,
+    postReturnMaxMs: 2800,
+    breakEveryMin: 3,
+    breakEveryMax: 4,
+    breakMinMs: 25000,
+    breakMaxMs: 52000,
+    randomDelayMinMs: 8000,
+    randomDelayMaxMs: 22000,
+  },
+};
 const MIN_TABS = 1;
 const MAX_TABS = 100;
 const MIN_FIXED_DELAY = 1;
@@ -115,7 +212,7 @@ function extractEarnHtmlMeta(html) {
   return { dplId, scriptUrls };
 }
 
-// --- Helpers to build realistic Bing search URLs with common query parameters ---
+// --- Helpers to build realistic Bing search URLs & human-like timing/queries ---
 const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 const randHex = (len = 8) => {
   let s = '';
@@ -124,30 +221,94 @@ const randHex = (len = 8) => {
   return s;
 };
 
-function buildBingUrl(query, opts = {}) {
-  // opts can override defaults for testing
-  const q = encodeURIComponent(query);
-  const qs = opts.qs || 'SS'; // query source (suggestion)
-  const pq = opts.pq ? encodeURIComponent(opts.pq) : '';
-  const sp = opts.sp || String(randInt(1, 5)); // suggestion position
-  const sc = opts.sc || `${randInt(1, 30)}-${randInt(1, 9)}`; // score-like string
-  const sk = opts.sk || randHex(12); // session key / suggestion key
-  const cvid = opts.cvid || `${randHex(8)}-${randHex(4)}-${randHex(4)}`; // correlation id
-  const refig = opts.refig || randHex(12);
-  const FORM = opts.FORM || 'QBRE';
-  const pc = opts.pc || 'U531';
+/**
+ * Generates a bell-shaped, slightly right-skewed integer in [min, max]
+ * to avoid flat uniform mechanical timing distributions.
+ */
+function humanSkewedRandInt(min, max) {
+  if (max <= min) return min;
+  const bell = (Math.random() + Math.random()) / 2;
+  const skewed = Math.pow(bell, 1.15);
+  return Math.max(min, Math.min(max, Math.round(min + skewed * (max - min))));
+}
 
-  const params = [];
-  params.push(`q=${q}`);
-  if (pq) params.push(`pq=${pq}`);
-  params.push(`qs=${qs}`);
-  params.push(`sp=${sp}`);
-  params.push(`sc=${sc}`);
-  params.push(`sk=${sk}`);
-  params.push(`cvid=${cvid}`);
-  params.push(`refig=${refig}`);
-  params.push(`FORM=${FORM}`);
-  params.push(`pc=${pc}`);
+function isBingHostUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'www.bing.com' || host === 'bing.com';
+  } catch (_err) {
+    return false;
+  }
+}
+
+/**
+ * Lightly naturalizes a search query so long RSS headlines resemble how real users type.
+ */
+function naturalizeSearchQuery(rawQuery) {
+  const original = String(rawQuery || '').trim();
+  if (original.length < 4) return original;
+
+  let q = original
+    .replace(/^(?:\[[^\]]{1,24}\]|\([^)]{1,24}\))\s*/g, '')
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (q.length > 45) {
+    const sepMatch = q.match(/^(.+?)(?::\s+|\s+[–—-]\s+)(.+)$/);
+    if (sepMatch && Math.random() < 0.55) {
+      const left = sepMatch[1].trim();
+      const right = sepMatch[2].trim();
+      const candidate = right.length >= 14 && right.length <= 58
+        ? right
+        : (left.length >= 14 ? left : q);
+      q = candidate;
+    }
+  }
+
+  if (q.length > 55) {
+    const words = q.split(/\s+/).filter(Boolean);
+    if (words.length > 6) {
+      const targetWords = Math.max(3, Math.min(words.length, randInt(5, 9)));
+      const trimmed = words.slice(0, targetWords).join(' ').replace(/[,:;–—-]+$/, '').trim();
+      if (trimmed.length >= 12) {
+        q = trimmed;
+      }
+    }
+  }
+
+  const caseRoll = Math.random();
+  if (caseRoll < 0.35) {
+    q = q.toLowerCase();
+  } else if (caseRoll < 0.55 && q.length > 1) {
+    q = q.charAt(0).toLowerCase() + q.slice(1);
+  }
+
+  return q.length >= 3 ? q : original;
+}
+
+function buildBingUrl(query, opts = {}) {
+  const q = encodeURIComponent(query);
+  const forms = ['QBLH', 'QBRE', 'HDRSC1'];
+  const form = opts.FORM || forms[randInt(0, forms.length - 1)];
+  const pq = encodeURIComponent(String(opts.pq || query).toLowerCase());
+  const sc = opts.sc || `0-${Math.min(String(query || '').length, 30)}`;
+  const cvid = String(opts.cvid || randHex(32)).toUpperCase();
+
+  const params = [
+    `q=${q}`,
+    `form=${form}`,
+    'sp=-1',
+    'lq=0',
+    `pq=${pq}`,
+    `sc=${sc}`,
+    'qs=n',
+    'sk=',
+    `cvid=${cvid}`,
+  ];
 
   return `https://www.bing.com/search?${params.join('&')}`;
 }
@@ -273,6 +434,143 @@ function abortableSleep(ms, signal) {
       signal.addEventListener('abort', finish, { once: true });
     }
   });
+}
+
+/**
+ * MV3-safe sleep for longer waits (e.g. micro-breaks or page dwell).
+ * Wakes in short chunks to ping chrome.tabs.get(tabId) so Chrome's 30s service-worker
+ * idle timer does not terminate the worker and tab closure is noticed promptly.
+ */
+async function keepAliveAbortableSleep(tabId, totalMs, signal, onTick = null) {
+  if (totalMs <= 0 || stopRequested || tabClosedMidSession || (signal && signal.aborted)) {
+    return;
+  }
+  const endTime = Date.now() + totalMs;
+  const chunkMs = typeof onTick === 'function' ? 2000 : 5000;
+  let lastPingAt = Date.now();
+
+  while (Date.now() < endTime) {
+    if (stopRequested || tabClosedMidSession || (signal && signal.aborted)) {
+      return;
+    }
+    const remainingMs = endTime - Date.now();
+    if (remainingMs <= 0) break;
+
+    if (typeof onTick === 'function') {
+      try {
+        onTick(Math.max(1, Math.ceil(remainingMs / 1000)));
+      } catch (_err) {
+        // Ignore tick callback errors
+      }
+    }
+
+    await abortableSleep(Math.min(chunkMs, remainingMs), signal);
+
+    if (stopRequested || tabClosedMidSession || (signal && signal.aborted)) {
+      return;
+    }
+
+    if (typeof tabId === 'number' && Date.now() - lastPingAt >= 8000) {
+      lastPingAt = Date.now();
+      try {
+        await chrome.tabs.get(tabId);
+      } catch (_err) {
+        tabClosedMidSession = true;
+        activeTabId = null;
+        return;
+      }
+    }
+  }
+}
+
+/**
+ * Tracks a tab navigation that begins after a script-initiated action (form submit or link click).
+ * Exposes `waitForStart(ms)` so callers quickly detect whether navigation actually started,
+ * and `promise` which resolves once the new page reaches `status === 'complete'`.
+ */
+function createNavigationWaiter(tabId, timeoutMs, signal) {
+  let settled = false;
+  let sawLoading = false;
+  let timerId = null;
+  let resolveComplete = null;
+  let resolveStart = null;
+
+  const startPromise = new Promise((resolve) => {
+    resolveStart = resolve;
+  });
+
+  const cleanup = () => {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    if (signal) {
+      signal.removeEventListener('abort', onAbort);
+    }
+  };
+
+  const finish = (completed) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    if (resolveStart) resolveStart(sawLoading);
+    if (resolveComplete) resolveComplete({ navigated: sawLoading, completed: Boolean(completed) });
+  };
+
+  const onUpdated = (updatedTabId, changeInfo) => {
+    if (updatedTabId !== tabId || !changeInfo) return;
+    if (changeInfo.status === 'loading' || typeof changeInfo.url === 'string') {
+      if (!sawLoading) {
+        sawLoading = true;
+        if (resolveStart) resolveStart(true);
+      }
+    }
+    if (sawLoading && changeInfo.status === 'complete') {
+      finish(true);
+    }
+  };
+
+  const onAbort = () => {
+    finish(false);
+  };
+
+  const promise = new Promise((resolve) => {
+    resolveComplete = resolve;
+    if (signal && signal.aborted) {
+      settled = true;
+      if (resolveStart) resolveStart(false);
+      resolve({ navigated: false, completed: false });
+      return;
+    }
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    timerId = setTimeout(() => finish(false), timeoutMs);
+  });
+
+  const waitForStart = (startTimeoutMs = 3000) => {
+    if (sawLoading) return Promise.resolve(true);
+    if (settled || (signal && signal.aborted)) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let done = false;
+      const doneWith = (val) => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        resolve(val);
+      };
+      const t = setTimeout(() => doneWith(sawLoading), startTimeoutMs);
+      startPromise.then((val) => doneWith(Boolean(val)));
+    });
+  };
+
+  return {
+    promise,
+    waitForStart,
+    cancel: () => finish(false),
+  };
 }
 
 /**
@@ -2478,6 +2776,13 @@ async function getSettings() {
     trendingSources: NEWS_SOURCES.map((s) => s.id),
     customTopics: undefined,
     customTopicsSeeded: false,
+    antiDetectionEnabled: true,
+    stealthLevel: 'balanced',
+    humanTyping: true,
+    humanScroll: true,
+    humanClickResult: true,
+    humanMicroBreaks: true,
+    naturalizeQueries: true,
   };
   const raw = await chrome.storage.local.get(defaults);
 
@@ -2512,6 +2817,27 @@ async function getSettings() {
     ? raw.useTrendingTopics
     : defaults.useTrendingTopics;
   const trendingSources = sanitizeTrendingSourceIds(raw.trendingSources);
+  const antiDetectionEnabled = typeof raw.antiDetectionEnabled === 'boolean'
+    ? raw.antiDetectionEnabled
+    : defaults.antiDetectionEnabled;
+  const stealthLevel = ALLOWED_STEALTH_LEVELS.has(raw.stealthLevel)
+    ? raw.stealthLevel
+    : defaults.stealthLevel;
+  const humanTyping = typeof raw.humanTyping === 'boolean'
+    ? raw.humanTyping
+    : defaults.humanTyping;
+  const humanScroll = typeof raw.humanScroll === 'boolean'
+    ? raw.humanScroll
+    : defaults.humanScroll;
+  const humanClickResult = typeof raw.humanClickResult === 'boolean'
+    ? raw.humanClickResult
+    : defaults.humanClickResult;
+  const humanMicroBreaks = typeof raw.humanMicroBreaks === 'boolean'
+    ? raw.humanMicroBreaks
+    : defaults.humanMicroBreaks;
+  const naturalizeQueries = typeof raw.naturalizeQueries === 'boolean'
+    ? raw.naturalizeQueries
+    : defaults.naturalizeQueries;
 
   let customTopics;
   if (raw.customTopics === undefined && !raw.customTopicsSeeded) {
@@ -2535,6 +2861,13 @@ async function getSettings() {
     useTrendingTopics,
     trendingSources,
     customTopics,
+    antiDetectionEnabled,
+    stealthLevel,
+    humanTyping,
+    humanScroll,
+    humanClickResult,
+    humanMicroBreaks,
+    naturalizeQueries,
   };
 }
 
@@ -2600,8 +2933,748 @@ async function resolveTopicPoolSettings(settings, targetCount) {
 }
 
 /**
+ * Self-contained page function injected into `https://www.bing.com/*` via
+ * `chrome.scripting.executeScript`. Types `query` into Bing's search box with
+ * human-like cadence (adapting automatically to background-tab timer throttling)
+ * and submits the real search form so Bing generates authentic query parameters.
+ * Zero outer-scope references allowed.
+ */
+async function typeAndSubmitBingSearchInPage(query, cfg) {
+  const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
+  const randLocal = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  const input =
+    document.querySelector('#sb_form_q') ||
+    document.querySelector('form#sb_form textarea[name="q"], form#sb_form input[name="q"]') ||
+    document.querySelector('textarea[name="q"], input[name="q"]');
+
+  if (!input || input.disabled || input.readOnly) {
+    return { ok: false, reason: 'no_input' };
+  }
+
+  const typingMin = Math.max(15, Number(cfg && cfg.typingMinMs) || 40);
+  const typingMax = Math.max(typingMin, Number(cfg && cfg.typingMaxMs) || 115);
+  const wordPauseMin = Math.max(30, Number(cfg && cfg.wordPauseMinMs) || 90);
+  const wordPauseMax = Math.max(wordPauseMin, Number(cfg && cfg.wordPauseMaxMs) || 240);
+  const typoChance = typeof (cfg && cfg.typoChance) === 'number' ? cfg.typoChance : 0.08;
+  const submitPauseMin = Math.max(150, Number(cfg && cfg.submitPauseMinMs) || 450);
+  const submitPauseMax = Math.max(submitPauseMin, Number(cfg && cfg.submitPauseMaxMs) || 1150);
+
+  if (window.scrollY > 120) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    await sleepLocal(randLocal(180, 320));
+  }
+
+  const rect = input.getBoundingClientRect();
+  const cx = Math.max(10, Math.round(rect.left + Math.min(rect.width * 0.4, 180) + randLocal(-12, 12)));
+  const cy = Math.max(10, Math.round(rect.top + rect.height * 0.5 + randLocal(-4, 4)));
+  const mouseOpts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, view: window };
+
+  try {
+    input.dispatchEvent(new PointerEvent('pointermove', mouseOpts));
+    input.dispatchEvent(new MouseEvent('mousemove', mouseOpts));
+    input.dispatchEvent(new PointerEvent('pointerdown', mouseOpts));
+    input.dispatchEvent(new MouseEvent('mousedown', mouseOpts));
+    input.focus();
+    input.dispatchEvent(new PointerEvent('pointerup', mouseOpts));
+    input.dispatchEvent(new MouseEvent('mouseup', mouseOpts));
+    input.dispatchEvent(new MouseEvent('click', mouseOpts));
+  } catch (_e) {
+    input.focus();
+  }
+
+  const proto = input.tagName === 'TEXTAREA'
+    ? window.HTMLTextAreaElement.prototype
+    : window.HTMLInputElement.prototype;
+  const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  const setInputValue = (val) => {
+    if (nativeSetter) {
+      nativeSetter.call(input, val);
+    } else {
+      input.value = val;
+    }
+  };
+
+  if (input.value) {
+    try {
+      input.select();
+    } catch (_e) {
+      // Ignore selection failure
+    }
+    await sleepLocal(randLocal(90, 210));
+    setInputValue('');
+    try {
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward', data: null }));
+    } catch (_e) {
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await sleepLocal(randLocal(120, 260));
+  }
+
+  const chars = Array.from(String(query || ''));
+  const deadline = Date.now() + 5500;
+  const adjacentKeys = {
+    a: 'sq', b: 'vn', c: 'xv', d: 'sf', e: 'wr', f: 'dg', g: 'fh', h: 'gj',
+    i: 'uo', j: 'hk', k: 'jl', l: 'k', m: 'n', n: 'bm', o: 'ip', p: 'o',
+    q: 'wa', r: 'et', s: 'ad', t: 'ry', u: 'yi', v: 'cb', w: 'qe', x: 'zc',
+    y: 'tu', z: 'x',
+  };
+  let current = '';
+  let madeTypo = false;
+  let throttled = false;
+  let idx = 0;
+
+  while (idx < chars.length) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      const rest = chars.slice(idx).join('');
+      current += rest;
+      setInputValue(current);
+      try {
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: rest }));
+      } catch (_e) {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      break;
+    }
+
+    const chunkSize = throttled ? randLocal(4, 8) : 1;
+    const chunk = chars.slice(idx, idx + chunkSize).join('');
+    idx += chunk.length;
+
+    // Optional single realistic typo + backspace on plain ASCII lowercase letters
+    if (
+      !throttled &&
+      !madeTypo &&
+      chunk.length === 1 &&
+      idx > 2 &&
+      idx < chars.length - 1 &&
+      /^[a-z]$/.test(chunk) &&
+      adjacentKeys[chunk] &&
+      Math.random() < typoChance
+    ) {
+      madeTypo = true;
+      const nearby = adjacentKeys[chunk];
+      const wrongChar = nearby[randLocal(0, nearby.length - 1)];
+      current += wrongChar;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: wrongChar, bubbles: true }));
+      setInputValue(current);
+      try {
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: wrongChar }));
+      } catch (_e) {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      input.dispatchEvent(new KeyboardEvent('keyup', { key: wrongChar, bubbles: true }));
+      await sleepLocal(randLocal(110, 240));
+
+      current = current.slice(0, -1);
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', bubbles: true }));
+      setInputValue(current);
+      try {
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward', data: null }));
+      } catch (_e) {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Backspace', code: 'Backspace', bubbles: true }));
+      await sleepLocal(randLocal(80, 170));
+    }
+
+    const keyLabel = chunk.length === 1 ? chunk : chunk[chunk.length - 1];
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: keyLabel, bubbles: true }));
+    current += chunk;
+    setInputValue(current);
+    try {
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: chunk }));
+    } catch (_e) {
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    input.dispatchEvent(new KeyboardEvent('keyup', { key: keyLabel, bubbles: true }));
+
+    if (idx < chars.length) {
+      const targetWait = chunk === ' '
+        ? randLocal(wordPauseMin, wordPauseMax)
+        : randLocal(typingMin, typingMax);
+      const t0 = Date.now();
+      await sleepLocal(targetWait);
+      const actualWait = Date.now() - t0;
+      if (actualWait > Math.max(260, targetWait * 2.5)) {
+        throttled = true;
+      }
+    }
+  }
+
+  const pauseBeforeSubmit = Date.now() < deadline
+    ? randLocal(submitPauseMin, submitPauseMax)
+    : 120;
+  await sleepLocal(pauseBeforeSubmit);
+
+  const form = input.form || document.querySelector('form#sb_form');
+  const submitBtn =
+    document.querySelector('#search_icon') ||
+    document.querySelector('#sb_form_go') ||
+    (form ? form.querySelector('button[type="submit"], input[type="submit"]') : null);
+
+  if (submitBtn) {
+    try {
+      const bRect = submitBtn.getBoundingClientRect();
+      const bx = Math.round(bRect.left + bRect.width * 0.5);
+      const by = Math.round(bRect.top + bRect.height * 0.5);
+      const btnOpts = { bubbles: true, cancelable: true, clientX: bx, clientY: by, view: window };
+      submitBtn.dispatchEvent(new PointerEvent('pointerdown', btnOpts));
+      submitBtn.dispatchEvent(new MouseEvent('mousedown', btnOpts));
+      submitBtn.dispatchEvent(new PointerEvent('pointerup', btnOpts));
+      submitBtn.dispatchEvent(new MouseEvent('mouseup', btnOpts));
+      submitBtn.click();
+      return { ok: true, submittedBy: 'button' };
+    } catch (_e) {
+      // Fall through to Enter/form submit
+    }
+  }
+
+  const enterOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+  input.dispatchEvent(new KeyboardEvent('keydown', enterOpts));
+  input.dispatchEvent(new KeyboardEvent('keyup', enterOpts));
+
+  if (form) {
+    if (typeof form.requestSubmit === 'function') {
+      form.requestSubmit();
+    } else {
+      form.submit();
+    }
+  }
+  return { ok: true, submittedBy: 'form' };
+}
+
+/**
+ * Self-contained page function injected into `https://www.bing.com/*` to perform
+ * one organic smooth-scroll burst, optional pointer hover over visible results,
+ * and occasional non-navigating FAQ/PAA expansion. Zero outer-scope references allowed.
+ */
+async function performHumanScrollBurstInPage(cfg) {
+  const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
+  const randLocal = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  const docEl = document.documentElement || document.body;
+  const maxScrollY = Math.max(0, (docEl ? docEl.scrollHeight : 0) - window.innerHeight);
+  const requestedDelta = Number(cfg && cfg.deltaY) || 260;
+
+  let remainingDelta = requestedDelta;
+  if (requestedDelta > 0) {
+    remainingDelta = Math.min(requestedDelta, Math.max(0, maxScrollY - window.scrollY));
+  } else {
+    remainingDelta = -Math.min(Math.abs(requestedDelta), window.scrollY);
+  }
+
+  if (Math.abs(remainingDelta) >= 12) {
+    const steps = randLocal(4, 6);
+    const deadline = Date.now() + 1500;
+    let moved = 0;
+
+    for (let s = 0; s < steps; s++) {
+      const isLast = s === steps - 1 || Date.now() >= deadline;
+      const stepPx = isLast
+        ? Math.round(remainingDelta - moved)
+        : Math.round((remainingDelta - moved) / (steps - s) + randLocal(-14, 14));
+
+      if (stepPx !== 0) {
+        try {
+          window.dispatchEvent(new WheelEvent('wheel', {
+            deltaY: stepPx,
+            deltaMode: 0,
+            bubbles: true,
+            cancelable: true,
+          }));
+        } catch (_e) {
+          // Ignore WheelEvent construction failure
+        }
+        window.scrollBy(0, stepPx);
+        moved += stepPx;
+      }
+
+      if (isLast) break;
+      await sleepLocal(randLocal(35, 75));
+    }
+  }
+
+  if (cfg && cfg.doHover) {
+    const links = Array.from(document.querySelectorAll('#b_results li.b_algo h2 a[href]')).filter((el) => {
+      if (el.closest('.b_ad, .b_adTop, .b_adBottom, [data-ad]')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 12 && r.height > 8 && r.top >= 40 && r.bottom <= window.innerHeight - 20;
+    });
+
+    const target = links.length > 0 ? links[randLocal(0, Math.min(links.length - 1, 4))] : null;
+    if (target) {
+      const r = target.getBoundingClientRect();
+      const hx = Math.round(r.left + Math.max(8, Math.min(r.width - 8, r.width * (0.2 + Math.random() * 0.6))));
+      const hy = Math.round(r.top + Math.max(4, Math.min(r.height - 4, r.height * (0.3 + Math.random() * 0.4))));
+      const opts = { bubbles: true, cancelable: true, clientX: hx, clientY: hy, view: window };
+      try {
+        target.dispatchEvent(new PointerEvent('pointermove', opts));
+        target.dispatchEvent(new MouseEvent('mousemove', opts));
+        target.dispatchEvent(new PointerEvent('pointerover', opts));
+        target.dispatchEvent(new MouseEvent('mouseover', opts));
+        target.dispatchEvent(new MouseEvent('mouseenter', { ...opts, bubbles: false }));
+      } catch (_e) {
+        // Ignore hover errors
+      }
+    } else {
+      const rx = randLocal(160, Math.max(200, Math.min(window.innerWidth - 80, 960)));
+      const ry = randLocal(120, Math.max(160, Math.min(window.innerHeight - 80, 680)));
+      try {
+        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: rx, clientY: ry, view: window }));
+      } catch (_e) {
+        // Ignore mousemove errors
+      }
+    }
+  }
+
+  if (cfg && cfg.allowPaaClick) {
+    const paaBtns = Array.from(
+      document.querySelectorAll('#b_results button[aria-expanded="false"], #b_results .b_expansion_chevron')
+    ).filter((el) => {
+      if (el.tagName === 'A' || el.hasAttribute('href') || el.closest('a[href]')) return false;
+      if (el.closest('.b_ad, .b_adTop, .b_adBottom, [data-ad]')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 8 && r.height > 8 && r.top >= 40 && r.bottom <= window.innerHeight - 20;
+    });
+    if (paaBtns.length > 0) {
+      try {
+        paaBtns[randLocal(0, Math.min(paaBtns.length - 1, 2))].click();
+      } catch (_e) {
+        // Ignore non-critical FAQ click errors
+      }
+    }
+  }
+
+  return { ok: true, scrollY: window.scrollY, maxScrollY };
+}
+
+/**
+ * Self-contained page function injected into `https://www.bing.com/search?...`
+ * to scroll to, hover over, and click a safe organic search result (excluding ads,
+ * downloads, and account/login links) in the same tab so Bing registers real clicks.
+ * Zero outer-scope references allowed.
+ */
+async function clickOrganicResultInPage() {
+  const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
+  const randLocal = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  const blockedHosts = new Set([
+    'login.live.com',
+    'login.microsoftonline.com',
+    'account.microsoft.com',
+    'rewards.bing.com',
+  ]);
+  const downloadRe = /\.(?:pdf|zip|rar|7z|exe|dmg|msi|apk|docx?|xlsx?|pptx?)($|\?)/i;
+
+  const rawAnchors = Array.from(
+    document.querySelectorAll('#b_results li.b_algo h2 a[href], #b_results li.b_algo .b_title a[href]')
+  );
+
+  const candidates = [];
+  const seenHrefs = new Set();
+  for (const a of rawAnchors) {
+    if (a.closest('.b_ad, .b_adTop, .b_adBottom, .b_adSlug, [data-ad]')) continue;
+    const rawHref = (a.getAttribute('href') || '').trim();
+    if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|mailto|tel):/i.test(rawHref)) continue;
+
+    let parsed;
+    try {
+      parsed = new URL(a.href);
+    } catch (_e) {
+      continue;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+    const host = parsed.hostname.toLowerCase();
+    if (blockedHosts.has(host)) continue;
+    if (downloadRe.test(parsed.pathname + parsed.search)) continue;
+
+    const r = a.getBoundingClientRect();
+    if (r.width < 10 || r.height < 8) continue;
+
+    const key = parsed.href;
+    if (seenHrefs.has(key)) continue;
+    seenHrefs.add(key);
+    candidates.push(a);
+    if (candidates.length >= 6) break;
+  }
+
+  if (candidates.length === 0) {
+    return { clicked: false, reason: 'no_candidates' };
+  }
+
+  const weights = [35, 25, 18, 10, 7, 5].slice(0, candidates.length);
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  let pick = Math.random() * totalWeight;
+  let chosen = candidates[0];
+  for (let i = 0; i < candidates.length; i++) {
+    pick -= weights[i];
+    if (pick <= 0) {
+      chosen = candidates[i];
+      break;
+    }
+  }
+
+  try {
+    chosen.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (_e) {
+    // Ignore scrollIntoView errors
+  }
+  await sleepLocal(randLocal(320, 620));
+
+  const rect = chosen.getBoundingClientRect();
+  const cx = Math.round(rect.left + Math.max(8, Math.min(rect.width - 8, rect.width * (0.2 + Math.random() * 0.55))));
+  const cy = Math.round(rect.top + Math.max(4, Math.min(rect.height - 4, rect.height * (0.3 + Math.random() * 0.4))));
+  const opts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, view: window };
+
+  try {
+    chosen.dispatchEvent(new PointerEvent('pointermove', opts));
+    chosen.dispatchEvent(new MouseEvent('mousemove', opts));
+    chosen.dispatchEvent(new PointerEvent('pointerover', opts));
+    chosen.dispatchEvent(new MouseEvent('mouseover', opts));
+    chosen.dispatchEvent(new MouseEvent('mouseenter', { ...opts, bubbles: false }));
+  } catch (_e) {
+    // Ignore hover errors
+  }
+
+  await sleepLocal(randLocal(220, 460));
+
+  // Force same-tab navigation so single-tab & background-tab behavior is preserved
+  chosen.setAttribute('target', '_self');
+
+  try {
+    chosen.dispatchEvent(new PointerEvent('pointerdown', opts));
+    chosen.dispatchEvent(new MouseEvent('mousedown', opts));
+    chosen.dispatchEvent(new PointerEvent('pointerup', opts));
+    chosen.dispatchEvent(new MouseEvent('mouseup', opts));
+  } catch (_e) {
+    // Ignore mouse down/up errors
+  }
+  chosen.click();
+
+  return {
+    clicked: true,
+    title: (chosen.textContent || '').trim().slice(0, 80),
+    href: chosen.href,
+  };
+}
+
+/**
+ * Submits a Bing search using human typing on `www.bing.com` when enabled,
+ * automatically falling back to clean URL navigation if injection or form submit fails.
+ */
+async function submitBingSearchWithStealth({
+  tabId,
+  displayQuery,
+  previousTopic,
+  profile,
+  settings,
+  signal,
+  needsLoadWait,
+  isLastTopic,
+}) {
+  if (settings.antiDetectionEnabled && settings.humanTyping) {
+    try {
+      let currentTab = await chrome.tabs.get(tabId);
+      if (!currentTab || stopRequested || tabClosedMidSession) {
+        return { ok: false, pendingLoadWaiter: null };
+      }
+
+      if (!isBingHostUrl(currentTab.url)) {
+        const homeWaiter = createTabLoadWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+        try {
+          await chrome.tabs.update(tabId, { url: BING_HOME_URL });
+          await homeWaiter.promise;
+        } finally {
+          homeWaiter.cancel();
+        }
+        if (stopRequested || tabClosedMidSession) {
+          return { ok: false, pendingLoadWaiter: null };
+        }
+        await abortableSleep(randInt(450, 1100), signal);
+        if (stopRequested || tabClosedMidSession) {
+          return { ok: false, pendingLoadWaiter: null };
+        }
+      } else if (currentTab.status !== 'complete') {
+        await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+        if (stopRequested || tabClosedMidSession) {
+          return { ok: false, pendingLoadWaiter: null };
+        }
+      }
+
+      const navWaiter = createNavigationWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+      try {
+        const execResults = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: typeAndSubmitBingSearchInPage,
+          args: [displayQuery, profile],
+        });
+        const typedRes = execResults && execResults[0] ? execResults[0].result : null;
+        if (typedRes && typedRes.ok && !stopRequested && !tabClosedMidSession) {
+          const started = await navWaiter.waitForStart(3000);
+          if (started) {
+            await navWaiter.promise;
+            return { ok: true, pendingLoadWaiter: null, method: 'typed' };
+          }
+        }
+      } catch (typeErr) {
+        console.warn('[Stealth] Human typing failed, falling back to URL navigation:', typeErr);
+      } finally {
+        navWaiter.cancel();
+      }
+    } catch (tabErr) {
+      console.warn('Tab unavailable during stealth typing:', tabErr);
+      tabClosedMidSession = true;
+      activeTabId = null;
+      return { ok: false, pendingLoadWaiter: null };
+    }
+  }
+
+  if (stopRequested || tabClosedMidSession) {
+    return { ok: false, pendingLoadWaiter: null };
+  }
+
+  const url = buildBingUrl(displayQuery, previousTopic ? { pq: previousTopic } : {});
+  const mustWait = settings.antiDetectionEnabled || needsLoadWait;
+  let pendingLoadWaiter = null;
+
+  if (mustWait) {
+    pendingLoadWaiter = createTabLoadWaiter(
+      tabId,
+      isLastTopic && !settings.antiDetectionEnabled ? FINAL_LOAD_TIMEOUT_MS : IMMEDIATE_LOAD_TIMEOUT_MS,
+      signal
+    );
+  }
+
+  try {
+    await chrome.tabs.update(tabId, { url });
+  } catch (error) {
+    if (pendingLoadWaiter) {
+      pendingLoadWaiter.cancel();
+      pendingLoadWaiter = null;
+    }
+    console.warn('Failed to update tab (tab may have been closed):', error);
+    tabClosedMidSession = true;
+    activeTabId = null;
+    return { ok: false, pendingLoadWaiter: null };
+  }
+
+  if (tabClosedMidSession) {
+    if (pendingLoadWaiter) {
+      pendingLoadWaiter.cancel();
+      pendingLoadWaiter = null;
+    }
+    return { ok: false, pendingLoadWaiter: null };
+  }
+
+  if (settings.antiDetectionEnabled && pendingLoadWaiter) {
+    await pendingLoadWaiter.promise;
+    pendingLoadWaiter.cancel();
+    pendingLoadWaiter = null;
+  }
+
+  return { ok: true, pendingLoadWaiter, method: 'url' };
+}
+
+/**
+ * Simulates human on-page reading on a Bing SERP:
+ * initial reading pause -> smooth multi-step scrolling & hovering ->
+ * optional organic result click, dwell on destination page, and clean return to Bing.
+ */
+async function engageWithSearchResults({ tabId, profile, settings, signal }) {
+  if (
+    !settings.antiDetectionEnabled ||
+    (!settings.humanScroll && !settings.humanClickResult) ||
+    stopRequested ||
+    tabClosedMidSession
+  ) {
+    return;
+  }
+
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch (_err) {
+    tabClosedMidSession = true;
+    activeTabId = null;
+    return;
+  }
+
+  if (!tab || !isBingHostUrl(tab.url)) {
+    return;
+  }
+  if (tab.status !== 'complete') {
+    await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+    if (stopRequested || tabClosedMidSession) return;
+  }
+
+  const lastBingUrl = tab.url;
+
+  // 1. Initial scan/reading pause before scrolling
+  await abortableSleep(randInt(profile.initialReadMinMs, profile.initialReadMaxMs), signal);
+  if (stopRequested || tabClosedMidSession) return;
+
+  // 2. Smooth multi-step scrolling, hovering, and occasional FAQ/PAA expand
+  if (settings.humanScroll) {
+    sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs}) · Đang cuộn đọc kết quả...`;
+    sendStatus();
+
+    const steps = randInt(profile.scrollStepsMin, profile.scrollStepsMax);
+    for (let s = 0; s < steps; s++) {
+      if (stopRequested || tabClosedMidSession) return;
+      const burstCfg = {
+        deltaY: randInt(profile.scrollPxMin, profile.scrollPxMax),
+        doHover: Math.random() < profile.hoverChance,
+        allowPaaClick: s === steps - 1 && Math.random() < profile.paaClickChance,
+      };
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          func: performHumanScrollBurstInPage,
+          args: [burstCfg],
+        });
+      } catch (_scrollErr) {
+        break;
+      }
+      if (stopRequested || tabClosedMidSession) return;
+      await abortableSleep(humanSkewedRandInt(profile.scrollPauseMinMs, profile.scrollPauseMaxMs), signal);
+    }
+
+    if (!stopRequested && !tabClosedMidSession && Math.random() < profile.scrollBackChance) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          func: performHumanScrollBurstInPage,
+          args: [{ deltaY: -randInt(140, 360), doHover: Math.random() < profile.hoverChance, allowPaaClick: false }],
+        });
+      } catch (_scrollBackErr) {
+        // Ignore non-critical scroll-back error
+      }
+      await abortableSleep(randInt(500, 1300), signal);
+    }
+  }
+
+  if (stopRequested || tabClosedMidSession) return;
+
+  // 3. Random organic result click + dwell + return to Bing
+  if (settings.humanClickResult && Math.random() < profile.clickResultChance) {
+    let childTabId = null;
+    const onChildTabCreated = (created) => {
+      if (created && created.openerTabId === tabId && typeof created.id === 'number' && childTabId === null) {
+        childTabId = created.id;
+      }
+    };
+    chrome.tabs.onCreated.addListener(onChildTabCreated);
+    const navWaiter = createNavigationWaiter(tabId, 9000, signal);
+
+    try {
+      sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs}) · Đang click 1 trang kết quả...`;
+      sendStatus();
+
+      let clickRes = null;
+      try {
+        const execResults = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: clickOrganicResultInPage,
+        });
+        clickRes = execResults && execResults[0] ? execResults[0].result : null;
+      } catch (_clickErr) {
+        return;
+      }
+
+      if (!clickRes || !clickRes.clicked || stopRequested || tabClosedMidSession) {
+        return;
+      }
+
+      // Wait briefly to see whether the click navigated same-tab or opened a child tab
+      const navStarted = await navWaiter.waitForStart(3500);
+      if (stopRequested || tabClosedMidSession) return;
+
+      if (childTabId !== null) {
+        navWaiter.cancel();
+        await waitForTabComplete(childTabId, 8000, signal);
+        if (stopRequested || tabClosedMidSession) return;
+
+        sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs}) · Đang đọc trang kết quả...`;
+        sendStatus();
+
+        const dwellMs = humanSkewedRandInt(profile.dwellMinMs, profile.dwellMaxMs);
+        await keepAliveAbortableSleep(tabId, dwellMs, signal);
+
+        const toClose = childTabId;
+        childTabId = null;
+        await chrome.tabs.remove(toClose).catch(() => {});
+      } else if (navStarted) {
+        await navWaiter.promise;
+        if (stopRequested || tabClosedMidSession) return;
+
+        sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs}) · Đang đọc trang kết quả...`;
+        sendStatus();
+
+        const dwellMs = humanSkewedRandInt(profile.dwellMinMs, profile.dwellMaxMs);
+        await keepAliveAbortableSleep(tabId, dwellMs, signal);
+        if (stopRequested || tabClosedMidSession) return;
+
+        // Return to Bing SERP cleanly via goBack (up to 2 attempts, then direct fallback)
+        let returnedToBing = false;
+        for (let attempt = 0; attempt < 2 && !returnedToBing; attempt++) {
+          if (stopRequested || tabClosedMidSession) return;
+          const backWaiter = createTabLoadWaiter(tabId, attempt === 0 ? 5000 : 3500, signal);
+          try {
+            await chrome.tabs.goBack(tabId);
+            await backWaiter.promise;
+          } catch (_backErr) {
+            backWaiter.cancel();
+            break;
+          } finally {
+            backWaiter.cancel();
+          }
+          try {
+            const afterBack = await chrome.tabs.get(tabId);
+            if (afterBack && isBingHostUrl(afterBack.url)) {
+              returnedToBing = true;
+            }
+          } catch (_getErr) {
+            tabClosedMidSession = true;
+            activeTabId = null;
+            return;
+          }
+        }
+
+        if (!returnedToBing && !stopRequested && !tabClosedMidSession) {
+          const recoverWaiter = createTabLoadWaiter(tabId, 6000, signal);
+          try {
+            await chrome.tabs.update(tabId, { url: lastBingUrl || BING_HOME_URL });
+            await recoverWaiter.promise;
+          } catch (_recoverErr) {
+            tabClosedMidSession = true;
+            activeTabId = null;
+            return;
+          } finally {
+            recoverWaiter.cancel();
+          }
+        }
+
+        if (!stopRequested && !tabClosedMidSession) {
+          await abortableSleep(randInt(profile.postReturnMinMs, profile.postReturnMaxMs), signal);
+        }
+      }
+    } finally {
+      chrome.tabs.onCreated.removeListener(onChildTabCreated);
+      navWaiter.cancel();
+      if (childTabId !== null) {
+        const leftover = childTabId;
+        childTabId = null;
+        chrome.tabs.remove(leftover).catch(() => {});
+      }
+    }
+  }
+}
+
+/**
  * Navigates an existing search tab sequentially through `topicsBatch`.
- * Shares delay, immediate load-wait, and error handling across manual and auto modes.
+ * Shares delay, immediate load-wait, stealth human simulation, and error handling across manual and auto modes.
  * @param {object} params
  * @returns {Promise<{ completedBatch: boolean, pendingLoadWaiter: object|null }>}
  */
@@ -2617,8 +3690,12 @@ async function navigateSearchBatch({
   waitFinalLoad,
 }) {
   const { delayMode, fixedDelaySeconds } = settings;
+  const stealthOn = Boolean(settings.antiDetectionEnabled);
+  const profile = STEALTH_PROFILES[settings.stealthLevel] || STEALTH_PROFILES.balanced;
   let prevTopic = previousTopic;
   let pendingLoadWaiter = null;
+  let searchesSinceBreak = 0;
+  let nextBreakAfter = randInt(profile.breakEveryMin, profile.breakEveryMax);
 
   try {
     for (let i = startIndex; i < topicsBatch.length; i++) {
@@ -2626,25 +3703,26 @@ async function navigateSearchBatch({
         return { completedBatch: false, pendingLoadWaiter };
       }
 
-      if (delayMode === 'immediate') {
-        if (i === 0) {
-          // Navigating an already-open tab (e.g. from rewards.bing.com/earn)
-          if (initialTabStatus && initialTabStatus !== 'complete') {
-            await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+      if (!stealthOn) {
+        if (delayMode === 'immediate') {
+          if (i === 0) {
+            if (initialTabStatus && initialTabStatus !== 'complete') {
+              await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+            }
+          } else if (i === 1 && startIndex === 1) {
+            if (initialTabStatus !== 'complete') {
+              await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+            }
+          } else if (pendingLoadWaiter) {
+            await pendingLoadWaiter.promise;
+            pendingLoadWaiter = null;
           }
-        } else if (i === 1 && startIndex === 1) {
-          if (initialTabStatus !== 'complete') {
-            await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
-          }
-        } else if (pendingLoadWaiter) {
-          await pendingLoadWaiter.promise;
-          pendingLoadWaiter = null;
+        } else if (!(i === 0 && startIndex === 0)) {
+          const delayMs = delayMode === 'fixed'
+            ? fixedDelaySeconds * 1000
+            : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
+          await abortableSleep(delayMs, signal);
         }
-      } else if (!(i === 0 && startIndex === 0)) {
-        const delayMs = delayMode === 'fixed'
-          ? fixedDelaySeconds * 1000
-          : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
-        await abortableSleep(delayMs, signal);
       }
 
       if (stopRequested || tabClosedMidSession) {
@@ -2652,41 +3730,36 @@ async function navigateSearchBatch({
       }
 
       const topic = topicsBatch[i];
-      const url = buildBingUrl(topic, prevTopic ? { pq: prevTopic } : {});
+      const displayQuery = stealthOn && settings.naturalizeQueries
+        ? naturalizeSearchQuery(topic)
+        : topic;
       const isLastTopic = i === topicsBatch.length - 1;
       const needsLoadWait = (delayMode === 'immediate' && !isLastTopic) || (isLastTopic && waitFinalLoad);
 
-      if (needsLoadWait) {
-        pendingLoadWaiter = createTabLoadWaiter(
-          tabId,
-          isLastTopic ? FINAL_LOAD_TIMEOUT_MS : IMMEDIATE_LOAD_TIMEOUT_MS,
-          signal
-        );
+      if (stealthOn && settings.humanTyping) {
+        sessionPhase = 'searching';
+        sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs + 1}/${totalTabs}) · Đang gõ từ khóa...`;
+        sendStatus();
       }
 
-      try {
-        await chrome.tabs.update(tabId, { url });
-      } catch (error) {
-        if (pendingLoadWaiter) {
-          pendingLoadWaiter.cancel();
-          pendingLoadWaiter = null;
-        }
-        console.warn('Failed to update tab (tab may have been closed):', error);
-        tabClosedMidSession = true;
-        activeTabId = null;
-        return { completedBatch: false, pendingLoadWaiter: null };
-      }
+      const submitRes = await submitBingSearchWithStealth({
+        tabId,
+        displayQuery,
+        previousTopic: prevTopic,
+        profile,
+        settings,
+        signal,
+        needsLoadWait,
+        isLastTopic,
+      });
 
-      if (tabClosedMidSession) {
-        if (pendingLoadWaiter) {
-          pendingLoadWaiter.cancel();
-          pendingLoadWaiter = null;
-        }
+      if (!submitRes.ok || tabClosedMidSession) {
         return { completedBatch: false, pendingLoadWaiter: null };
       }
+      pendingLoadWaiter = submitRes.pendingLoadWaiter;
 
       openedTabs++;
-      prevTopic = topic;
+      prevTopic = displayQuery;
       executedTopics.push(topic);
       sessionPhase = 'searching';
       sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs})`;
@@ -2694,6 +3767,43 @@ async function navigateSearchBatch({
       await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
       await persistSessionState();
       sendStatus();
+
+      if (stealthOn) {
+        const engageStart = Date.now();
+        await engageWithSearchResults({ tabId, profile, settings, signal });
+        if (stopRequested || tabClosedMidSession) {
+          return { completedBatch: false, pendingLoadWaiter: null };
+        }
+
+        if (!isLastTopic) {
+          let tookMicroBreak = false;
+          if (settings.humanMicroBreaks) {
+            searchesSinceBreak++;
+            if (searchesSinceBreak >= nextBreakAfter) {
+              searchesSinceBreak = 0;
+              nextBreakAfter = randInt(profile.breakEveryMin, profile.breakEveryMax);
+              const breakMs = humanSkewedRandInt(profile.breakMinMs, profile.breakMaxMs);
+              await keepAliveAbortableSleep(tabId, breakMs, signal, (remainSec) => {
+                sessionPhaseLabel = `Tìm kiếm tự do (${openedTabs}/${totalTabs}) · Nghỉ giải lao tự nhiên (${remainSec}s)...`;
+                sendStatus();
+              });
+              tookMicroBreak = true;
+            }
+          }
+
+          if (!tookMicroBreak && !stopRequested && !tabClosedMidSession) {
+            if (delayMode === 'fixed') {
+              const elapsed = Date.now() - engageStart;
+              const baseRemain = Math.max(500, fixedDelaySeconds * 1000 - elapsed);
+              const jitter = Math.round(baseRemain * (Math.random() * 0.2 - 0.1));
+              await keepAliveAbortableSleep(tabId, Math.max(400, baseRemain + jitter), signal);
+            } else if (delayMode === 'random') {
+              const delayMs = humanSkewedRandInt(profile.randomDelayMinMs, profile.randomDelayMaxMs);
+              await keepAliveAbortableSleep(tabId, delayMs, signal);
+            }
+          }
+        }
+      }
     }
 
     return { completedBatch: true, pendingLoadWaiter };
@@ -2713,13 +3823,13 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
     return;
   }
 
-  const { runInBackground, autoCloseTab } = settings;
+  const { runInBackground, autoCloseTab, antiDetectionEnabled } = settings;
   const firstTopic = selectedTopics[0];
-  const firstUrl = buildBingUrl(firstTopic);
+  const initialUrl = antiDetectionEnabled ? BING_HOME_URL : buildBingUrl(firstTopic);
 
   let createdTab;
   try {
-    createdTab = await chrome.tabs.create({ url: firstUrl, active: !runInBackground });
+    createdTab = await chrome.tabs.create({ url: initialUrl, active: !runInBackground });
   } catch (error) {
     console.error('Could not create a new tab:', error);
     return;
@@ -2744,20 +3854,27 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
   };
   chrome.tabs.onRemoved.addListener(onTabRemoved);
 
-  openedTabs = 1;
-  executedTopics.push(firstTopic);
-  await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
-  await persistSessionState();
-  sendStatus();
+  if (!antiDetectionEnabled) {
+    openedTabs = 1;
+    executedTopics.push(firstTopic);
+    await chrome.action.setBadgeText({ text: `${openedTabs}/${totalTabs}` }).catch(() => {});
+    await persistSessionState();
+    sendStatus();
+  }
 
   let pendingLoadWaiter = null;
   try {
+    if (antiDetectionEnabled && createdTab.status !== 'complete') {
+      await waitForTabComplete(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+      if (stopRequested || tabClosedMidSession) return;
+    }
+
     const batchRes = await navigateSearchBatch({
       tabId,
       topicsBatch: selectedTopics,
-      startIndex: 1,
-      initialTabStatus: createdTab.status,
-      previousTopic: firstTopic,
+      startIndex: antiDetectionEnabled ? 0 : 1,
+      initialTabStatus: antiDetectionEnabled ? 'complete' : createdTab.status,
+      previousTopic: antiDetectionEnabled ? '' : firstTopic,
       settings,
       executedTopics,
       signal,
@@ -2772,7 +3889,7 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
       !tabClosedMidSession &&
       executedTopics.length === selectedTopics.length
     ) {
-      if (selectedTopics.length === 1) {
+      if (!antiDetectionEnabled && selectedTopics.length === 1) {
         if (createdTab.status !== 'complete') {
           await waitForTabComplete(tabId, FINAL_LOAD_TIMEOUT_MS, signal);
         }
@@ -3425,6 +4542,11 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
 
       if (hasRunFreeSearchBatch && rewards.pointProgress <= previousPointProgress) {
         // Points did not advance (e.g. Bing search cooldown); avoid looping
+        console.warn('[Rewards Helper] Điểm Desktop không tăng thêm (có thể đang bị Bing cooldown 15 phút). Dừng phiên an toàn.');
+        sessionPhase = 'checking';
+        sessionPhaseLabel = 'Bing có thể đang tạm nghỉ tính điểm (cooldown) — hãy thử lại sau 15 phút hoặc bật mức An toàn cao.';
+        await persistSessionState();
+        sendStatus();
         break;
       }
       previousPointProgress = rewards.pointProgress;

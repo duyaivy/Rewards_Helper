@@ -649,6 +649,64 @@
             </label>
           </div>
         </div>
+        <div class="form-group">
+          <label>Chống bị quét · Mô phỏng người dùng thật:</label>
+          <div class="checkbox-group">
+            <label class="checkbox-card">
+              <input type="checkbox" id="antiDetectionEnabled" checked>
+              <span>
+                <span class="checkbox-title">Bật chế độ chống bị quét (Mô phỏng người dùng thật)</span>
+                <span class="checkbox-desc">Thay vì nhảy URL liên tục, tiện ích tự gõ ô tìm kiếm Bing, cuộn đọc, di chuột, click ngẫu nhiên kết quả rồi quay lại và nghỉ giải lao tự nhiên.</span>
+              </span>
+            </label>
+          </div>
+          <div id="stealthSettingsPanel" class="sub-setting" style="display: block;">
+            <label>Mức độ bảo vệ:</label>
+            <div class="radio-group">
+              <label><input type="radio" name="stealthLevel" value="light"> Nhẹ (Nhanh)</label>
+              <label><input type="radio" name="stealthLevel" value="balanced" checked> Cân bằng (Khuyên dùng)</label>
+              <label><input type="radio" name="stealthLevel" value="strict"> An toàn cao (Chống cooldown)</label>
+            </div>
+            <div class="hint" style="margin-bottom: 12px;">Mức <strong>Cân bằng</strong> gõ tự nhiên, cuộn đa nhịp, click ~45% kết quả &amp; nghỉ ngắn mỗi 4–6 lượt. Mức <strong>An toàn cao</strong> đọc kỹ hơn và nghỉ dài hơn để hạn chế tối đa cooldown 15 phút.</div>
+            <div class="checkbox-group">
+              <label class="checkbox-card">
+                <input type="checkbox" id="humanTyping" checked>
+                <span>
+                  <span class="checkbox-title">Gõ từng ký tự vào ô tìm kiếm Bing</span>
+                  <span class="checkbox-desc">Gõ trực tiếp vào thanh tìm kiếm thay vì nhảy URL, giúp Bing tự tạo tham số phiên thật.</span>
+                </span>
+              </label>
+              <label class="checkbox-card">
+                <input type="checkbox" id="humanScroll" checked>
+                <span>
+                  <span class="checkbox-title">Cuộn chuột đa nhịp, dừng đọc &amp; di chuột</span>
+                  <span class="checkbox-desc">Cuộn trang mượt từng đoạn ngẫu nhiên, thỉnh thoảng cuộn ngược lên và di chuột qua tiêu đề kết quả.</span>
+                </span>
+              </label>
+              <label class="checkbox-card">
+                <input type="checkbox" id="humanClickResult" checked>
+                <span>
+                  <span class="checkbox-title">Click ngẫu nhiên vào 1 trang kết quả rồi quay lại</span>
+                  <span class="checkbox-desc">Tự chọn ngẫu nhiên kết quả tự nhiên (bỏ qua quảng cáo), dừng đọc vài giây rồi quay về Bing.</span>
+                </span>
+              </label>
+              <label class="checkbox-card">
+                <input type="checkbox" id="humanMicroBreaks" checked>
+                <span>
+                  <span class="checkbox-title">Tự động nghỉ giải lao ngắn sau mỗi vài lượt</span>
+                  <span class="checkbox-desc">Chèn quãng nghỉ tự nhiên sau mỗi 3–8 lượt để phá vỡ nhịp tìm kiếm đều đặn kiểu máy.</span>
+                </span>
+              </label>
+              <label class="checkbox-card">
+                <input type="checkbox" id="naturalizeQueries" checked>
+                <span>
+                  <span class="checkbox-title">Tự nhiên hóa từ khóa tìm kiếm</span>
+                  <span class="checkbox-desc">Rút gọn tiêu đề báo quá dài và biến thể viết hoa/thường giống cách gõ thật.</span>
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
         <button id="save">Lưu Cài đặt chung</button>
       </div>
     </div>
@@ -750,7 +808,8 @@
         <div class="form-group">
           <label>Nhật ký thay đổi (Changelog)</label>
           <ul class="changelog-list">
-            <li><strong>v1.3.0 (Hiện tại — by duyaivy):</strong> Đọc trực tiếp dữ liệu Next.js RSC từ <code>rewards.bing.com/earn</code> trên cả Chrome &amp; Edge, tự động báo cáo hoàn thành <strong>Daily Set</strong> &amp; <strong>Keep earning</strong> (có điểm) bằng Next-Action <code>reportActivity</code> ngay trên trang không chuyển hướng link ở Chrome, hiển thị thông báo hướng dẫn bấm thủ công cụ thể kèm nút mở nhanh trên Edge, và tính chuẩn số lượt Desktop theo điểm (3 hoặc 5 điểm/lượt).</li>
+            <li><strong>v1.4.0 (Hiện tại — by duyaivy):</strong> Nâng cấp lớn <strong>Chế độ chống bị quét (Mô phỏng người dùng thật)</strong> với 3 mức (<em>Nhẹ</em>, <em>Cân bằng</em>, <em>An toàn cao</em>): gõ từng ký tự trực tiếp vào ô tìm kiếm Bing để Bing tự sinh tham số thật, cuộn chuột đa nhịp &amp; di chuột tự nhiên, click ngẫu nhiên kết quả tự nhiên (bỏ qua quảng cáo) rồi dừng đọc &amp; quay lại, tự nhiên hóa truy vấn dài, và tự động nghỉ giải lao ngắn chống cooldown.</li>
+            <li><strong>v1.3.0:</strong> Đọc trực tiếp dữ liệu Next.js RSC từ <code>rewards.bing.com/earn</code> trên cả Chrome &amp; Edge, tự động báo cáo hoàn thành <strong>Daily Set</strong> &amp; <strong>Keep earning</strong> (có điểm) bằng Next-Action <code>reportActivity</code> ngay trên trang không chuyển hướng link ở Chrome, hiển thị thông báo hướng dẫn bấm thủ công cụ thể kèm nút mở nhanh trên Edge, và tính chuẩn số lượt Desktop theo điểm (3 hoặc 5 điểm/lượt).</li>
             <li><strong>v1.2.0:</strong> Mở rộng hỗ trợ <strong>Keep earning</strong> (chỉ các thẻ có điểm), <strong>Visual Search Streak</strong> bằng ảnh trực tuyến từ báo RSS VN, và bổ sung script Playwright độc lập (<code>scripts/playwright-rewards.mjs</code>).</li>
             <li><strong>v1.1.0:</strong> Ưu tiên quét &amp; hoàn thành 3 nhiệm vụ <strong>Daily Set Streak</strong> trên <code>rewards.bing.com/earn</code> trước khi chạy tìm kiếm tự do.</li>
             <li><strong>v1.0:</strong> Giao diện Warm Minimal lấy cảm hứng từ Microsoft Rewards, đọc trực tiếp tiến độ Desktop Bing search, tự lấy tin hot hằng ngày từ báo chí/Google Trends, mini-app 3 tab, nạp sẵn 20 chủ đề mẫu và bảo mật MV3.</li>

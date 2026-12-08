@@ -767,6 +767,22 @@
 
         <div class="field-group">
           <label class="mini-check">
+            <input type="checkbox" id="popupAntiDetectionEnabled" checked>
+            <span>Chống bị quét (giả lập người dùng thật)</span>
+          </label>
+          <div id="popupStealthLevelWrap" class="mini-sub" style="display:block;">
+            <label class="field-title">Mức độ bảo vệ:</label>
+            <div class="mini-radio-grid">
+              <label><input type="radio" name="popupStealthLevel" value="light"> Nhẹ</label>
+              <label><input type="radio" name="popupStealthLevel" value="balanced" checked> Cân bằng</label>
+              <label><input type="radio" name="popupStealthLevel" value="strict"> An toàn cao</label>
+            </div>
+            <div class="mode-hint" style="margin-top:6px;text-align:left;">Tự gõ ô tìm kiếm, cuộn trang, click kết quả &amp; nghỉ tự nhiên.</div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="mini-check">
             <input type="checkbox" id="popupPrioritizeDailySet" checked>
             <span>Ưu tiên làm 3 nhiệm vụ Daily Set trước</span>
           </label>

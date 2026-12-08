@@ -65,8 +65,8 @@ Tài liệu này viết gọn, dễ hiểu, **không cần biết kỹ thuật h
 
 - **Tab `Điều khiển`:** Xem nhanh điểm **Desktop Bing search**, 3 nhiệm vụ **Daily Set Streak**, **Keep earning**, **Visual Search** và bấm **Bắt đầu**.
 - **Tab `Tùy chọn`:**
-  - Mặc định tiện ích đã chọn sẵn cấu hình tốt nhất: **Tự động tìm cho đến khi đủ Desktop**, nghỉ **Ngẫu nhiên 5–20s** (giống người dùng thật), **chạy ngầm** và **tự đóng tab**. Bạn hầu như không cần chỉnh gì thêm.
-  - Nếu muốn chỉnh lại (ví dụ chạy cố định số lượt tự nhập), chỉnh xong nhớ bấm **Lưu tùy chọn**.
+  - Mặc định tiện ích đã bật sẵn cấu hình an toàn nhất: **Chống bị quét (Mô phỏng người dùng thật — mức Cân bằng)**, **Tự động tìm cho đến khi đủ Desktop**, nghỉ **Ngẫu nhiên**, **chạy ngầm** và **tự đóng tab**. Tiện ích sẽ tự gõ vào ô tìm kiếm Bing, cuộn đọc, thỉnh thoảng click xem 1 trang kết quả rồi quay lại và nghỉ giải lao ngắn tự nhiên.
+  - Nếu muốn tăng bảo vệ chống cooldown 15 phút, chọn mức **An toàn cao** (hoặc vào **Dashboard ↗** để bật/tắt chi tiết từng hành vi) rồi bấm **Lưu tùy chọn**.
 - **Tab `Tin hot & Chủ đề`:**
   - Tiện ích tự lấy tiêu đề tin nóng hằng ngày từ 5 trang báo Việt Nam để tìm kiếm tự nhiên.
   - Bạn cũng có thể tự gõ danh sách từ khóa riêng (mỗi dòng 1 chủ đề) hoặc bấm **Nạp 20 mẫu** để dùng bộ có sẵn.
@@ -97,4 +97,4 @@ Tài liệu này viết gọn, dễ hiểu, **không cần biết kỹ thuật h
 
 ---
 
-<p align="center">Rewards Helper ©2026 · by duyaivy · Phiên bản 1.3.0</p>
+<p align="center">Rewards Helper ©2026 · by duyaivy · Phiên bản 1.4.0</p>
