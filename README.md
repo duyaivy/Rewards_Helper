@@ -1,5 +1,9 @@
 # Rewards Helper
 
+> 🇻🇳 **Tiếng Việt:** Xem hướng dẫn cài đặt & sử dụng chi tiết tại [**README.vi.md**](README.vi.md).
+
+> 🇻🇳 **Tiếng Việt:** Xem hướng dẫn cài đặt & sử dụng chi tiết tại [**README.vi.md**](README.vi.md).
+
 A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalone Playwright runner that automates Microsoft Rewards daily tasks and Bing searches efficiently. Built with pure Vanilla JS/HTML/CSS and zero external dependencies, it uses a **Warm Minimal** UI inspired by Microsoft Rewards, runs strictly on manual trigger (**Bắt đầu**), prioritizes completing **Daily Set Streak (3 activities)** → **Keep earning (point-giving offers)** → **Visual Search Streak (using live Vietnamese RSS news images)** → **Desktop Bing search** (exact remaining count on `rewards.bing.com/earn`), pulls daily trending topics & images from official Vietnamese news RSS feeds, and uses a low-memory single-tab sequential architecture (`"permissions": ["storage", "scripting"]`).
 
 ## 📸 Demo Screenshots
