@@ -466,10 +466,55 @@
       z-index: 100;
     }
     #status.error { background-color: #DC2626; }
+    .edge-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 15px 18px;
+      margin-bottom: 18px;
+      background: #FFF7ED;
+      border: 1px solid #FDBA74;
+      border-radius: 14px;
+    }
+    .edge-banner-body {
+      flex: 1;
+      min-width: 0;
+    }
+    .edge-banner-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #9A3412;
+      margin-bottom: 4px;
+    }
+    .edge-banner-text {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #7C2D12;
+    }
+    .edge-banner-btn {
+      flex-shrink: 0;
+      padding: 9px 14px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      color: #9A3412;
+      background: #FFFFFF;
+      border: 1px solid #FDBA74;
+      border-radius: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .edge-banner-btn:hover {
+      background: #FFEDD5;
+      border-color: #FB923C;
+    }
     @media (max-width: 760px) {
       body { flex-direction: column; height: auto; overflow: auto; }
       .sidebar { width: 100%; }
       .radio-group, .runmode-grid, .about-meta { grid-template-columns: 1fr; }
+      .edge-banner { flex-direction: column; align-items: stretch; }
     }
   </style>
 </head>
@@ -523,6 +568,15 @@
         <h1>Cài đặt chung</h1>
         <p class="section-subtitle">Cấu hình chế độ tự động tìm đến khi đủ Desktop, độ trễ và hành vi tab.</p>
       </div>
+      <div id="edgeManualBanner" class="edge-banner" role="status">
+        <div class="edge-banner-body">
+          <div class="edge-banner-title">⚠️ Lưu ý trên Microsoft Edge: Daily Set &amp; Keep earning thao tác thủ công</div>
+          <div class="edge-banner-text">
+            Microsoft Edge chặn tiện ích tự kích hoạt thẻ trên trang rewards.bing.com/earn. Khi bấm Bắt đầu, tiện ích sẽ bỏ qua việc tự bấm 2 mục này để chuyển thẳng sang chạy Visual Search Streak và Desktop Bing search; vui lòng mở rewards.bing.com/earn để bấm thủ công (hoặc dùng tiện ích trên Google Chrome để tự động hoàn toàn).
+          </div>
+        </div>
+        <button id="optionsOpenEarnBtn" type="button" class="edge-banner-btn">Mở rewards.bing.com/earn ↗</button>
+      </div>
       <div class="card">
         <div class="form-group">
           <label>Chế độ chạy khi bấm "Bắt đầu":</label>
@@ -555,14 +609,14 @@
               <input type="checkbox" id="prioritizeDailySet" checked>
               <span>
                 <span class="checkbox-title">Ưu tiên hoàn thành 3 nhiệm vụ Daily Set trước</span>
-                <span class="checkbox-desc">Tự động quét mục Daily Set Streak trên rewards.bing.com/earn, thực hiện các nhiệm vụ chưa xong trước rồi mới chuyển sang tự động tìm kiếm nội dung tự do.</span>
+                <span class="checkbox-desc">Tự động quét và báo cáo hoàn thành 3 nhiệm vụ Daily Set ngay trên rewards.bing.com/earn không cần chuyển hướng link (tự động trên Google Chrome; trên Microsoft Edge hiển thị thông báo để bạn bấm thủ công).</span>
               </span>
             </label>
             <label class="checkbox-card">
               <input type="checkbox" id="autoKeepEarning" checked>
               <span>
                 <span class="checkbox-title">Tự động hoàn thành mục Keep earning (các thẻ có điểm)</span>
-                <span class="checkbox-desc">Chỉ thực hiện các nhiệm vụ có gắn điểm thưởng trong mục Keep earning và bỏ qua các thẻ quảng bá 0 điểm.</span>
+                <span class="checkbox-desc">Chỉ hoàn thành các thẻ có gắn điểm thưởng trong mục Keep earning và bỏ qua thẻ quảng bá 0 điểm (tự động trên Google Chrome; trên Microsoft Edge bấm thủ công).</span>
               </span>
             </label>
             <label class="checkbox-card">
@@ -696,7 +750,7 @@
         <div class="form-group">
           <label>Nhật ký thay đổi (Changelog)</label>
           <ul class="changelog-list">
-            <li><strong>v1.2.0 (Hiện tại — by duyaivy):</strong> Mở rộng tự động làm mục <strong>Keep earning</strong> (chỉ các thẻ có điểm), <strong>Visual Search Streak</strong> bằng ảnh trực tuyến từ báo RSS VN, tính trực tiếp số lượt Desktop còn thiếu (không chia 3), tự thử lại qua chuyển hướng SSO, và bổ sung script Playwright độc lập (<code>scripts/playwright-rewards.mjs</code>).</li>
+            <li><strong>v1.2.0 (Hiện tại — by duyaivy):</strong> Đọc trực tiếp dữ liệu Next.js RSC từ <code>rewards.bing.com/earn</code> trên cả Chrome &amp; Edge, tự động báo cáo hoàn thành <strong>Daily Set</strong> &amp; <strong>Keep earning</strong> (có điểm) không cần chuyển hướng link trên Chrome, hiển thị thông báo bấm thủ công rõ ràng trên Edge, hỗ trợ <strong>Visual Search Streak</strong> bằng ảnh RSS VN, tính chuẩn số lượt Desktop theo điểm (3 hoặc 5 điểm/lượt), và bổ sung script Playwright (<code>scripts/playwright-rewards.mjs</code>).</li>
             <li><strong>v1.1.0:</strong> Ưu tiên quét &amp; hoàn thành 3 nhiệm vụ <strong>Daily Set Streak</strong> trên <code>rewards.bing.com/earn</code> trước khi chạy tìm kiếm tự do.</li>
             <li><strong>v1.0:</strong> Giao diện Warm Minimal lấy cảm hứng từ Microsoft Rewards, đọc trực tiếp tiến độ Desktop Bing search, tự lấy tin hot hằng ngày từ báo chí/Google Trends, mini-app 3 tab, nạp sẵn 20 chủ đề mẫu và bảo mật MV3.</li>
             <li><strong>v0.1:</strong> Phiên bản nền tảng hỗ trợ tìm kiếm tuần tự, tùy chỉnh chủ đề và delay.</li>

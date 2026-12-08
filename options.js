@@ -7,6 +7,7 @@ const MIN_FIXED_DELAY = 1;
 const MAX_FIXED_DELAY = 25;
 const MAX_UPLOAD_FILE_BYTES = 1024 * 1024;
 const MAX_CUSTOM_TOPICS = 5000;
+const IS_EDGE = typeof navigator !== 'undefined' && /\bEdg(?:A|iOS)?\//i.test(navigator.userAgent || '');
 
 const DEFAULT_CUSTOM_TOPICS = [
   'Thời tiết Hà Nội hôm nay',
@@ -77,7 +78,17 @@ const UI = {
       runLogsTable: document.querySelector('#runLogsTable tbody'),
       clearLogsBtn: document.getElementById('clearLogs'),
       resetSeenBtn: document.getElementById('resetSeen'),
+      edgeManualBanner: document.getElementById('edgeManualBanner'),
+      optionsOpenEarnBtn: document.getElementById('optionsOpenEarnBtn'),
     };
+    if (IS_EDGE && this.elements.edgeManualBanner) {
+      this.elements.edgeManualBanner.style.display = 'flex';
+    }
+    if (this.elements.optionsOpenEarnBtn) {
+      this.elements.optionsOpenEarnBtn.addEventListener('click', () => {
+        chrome.tabs.create({ url: 'https://rewards.bing.com/earn', active: true });
+      });
+    }
   },
 
   showStatus(message, duration = 3000, isError = false) {

@@ -6,6 +6,7 @@ const MAX_TABS = 100;
 const MIN_FIXED_DELAY = 1;
 const MAX_FIXED_DELAY = 25;
 const MAX_CUSTOM_TOPICS = 5000;
+const IS_EDGE = typeof navigator !== 'undefined' && /\bEdg(?:A|iOS)?\//i.test(navigator.userAgent || '');
 
 const DEFAULT_CUSTOM_TOPICS = [
   'Thời tiết Hà Nội hôm nay',
@@ -83,6 +84,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const keepEarningInfo = document.getElementById('keepEarningInfo');
   const visualSearchBadge = document.getElementById('visualSearchBadge');
   const visualSearchInfo = document.getElementById('visualSearchInfo');
+  const edgeManualCard = document.getElementById('edgeManualCard');
+  const edgeManualDesc = document.getElementById('edgeManualDesc');
+  const edgeOpenEarnBtn = document.getElementById('edgeOpenEarnBtn');
+  const popupEdgeSettingsHint = document.getElementById('popupEdgeSettingsHint');
   const popupNotice = document.getElementById('popupNotice');
 
   const tabButtons = document.querySelectorAll('.popup-tab-btn[data-tab]');
@@ -150,16 +155,24 @@ document.addEventListener('DOMContentLoaded', () => {
     if (runMode === 'manual') {
       startBtn.textContent = `Bắt đầu (${safeCount} lượt)`;
       if (modeHintText) {
-        modeHintText.textContent = hasPriorityTasks
-          ? `Ưu tiên Daily Set / Keep earning / Visual → ${safeCount} lượt tự do`
-          : `Chế độ thủ công: chạy cố định ${safeCount} lượt tìm kiếm`;
+        if (IS_EDGE) {
+          modeHintText.textContent = `Edge: Tự chạy Visual → ${safeCount} lượt (Daily Set/Keep earning bấm thủ công)`;
+        } else {
+          modeHintText.textContent = hasPriorityTasks
+            ? `Ưu tiên Daily Set / Keep earning / Visual → ${safeCount} lượt tự do`
+            : `Chế độ thủ công: chạy cố định ${safeCount} lượt tìm kiếm`;
+        }
       }
     } else {
       startBtn.textContent = 'Bắt đầu';
       if (modeHintText) {
-        modeHintText.textContent = hasPriorityTasks
-          ? 'Ưu tiên Daily Set / Keep earning / Visual → Đủ Desktop'
-          : 'Chế độ tự động: kiểm tra Rewards & tìm đến khi đủ Desktop';
+        if (IS_EDGE) {
+          modeHintText.textContent = 'Edge: Tự chạy Visual & Desktop · Daily Set/Keep earning bấm thủ công';
+        } else {
+          modeHintText.textContent = hasPriorityTasks
+            ? 'Ưu tiên Daily Set / Keep earning / Visual → Đủ Desktop'
+            : 'Chế độ tự động: kiểm tra Rewards & tìm đến khi đủ Desktop';
+        }
       }
     }
   }
@@ -232,12 +245,52 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function renderEdgeManualNotice(res) {
+    if (!edgeManualCard || !edgeManualDesc) return;
+    const isEdge = Boolean((res && res.isEdge) || IS_EDGE);
+    if (!isEdge) {
+      edgeManualCard.style.display = 'none';
+      return;
+    }
+
+    const pendingDaily = res && res.ok && res.dailySet ? res.dailySet.remaining : null;
+    const pendingKeep = res && res.ok && res.keepEarning ? res.keepEarning.remaining : null;
+
+    if (
+      res &&
+      res.ok &&
+      (pendingDaily === 0 || pendingDaily === null) &&
+      (pendingKeep === 0 || pendingKeep === null)
+    ) {
+      edgeManualCard.style.display = 'none';
+      return;
+    }
+
+    edgeManualCard.style.display = 'block';
+    const parts = [];
+    if (typeof pendingDaily === 'number' && pendingDaily > 0) {
+      parts.push(`${pendingDaily} nhiệm vụ Daily Set`);
+    }
+    if (typeof pendingKeep === 'number' && pendingKeep > 0) {
+      parts.push(`${pendingKeep} thẻ Keep earning`);
+    }
+
+    if (parts.length > 0) {
+      edgeManualDesc.textContent =
+        `Microsoft Edge chặn tiện ích tự bấm thẻ trên trang Rewards. Hiện còn ${parts.join(' và ')} cần bạn bấm thủ công tại rewards.bing.com/earn. Khi bấm Bắt đầu, tiện ích sẽ tự chạy Visual Search & Desktop Bing search.`;
+    } else {
+      edgeManualDesc.textContent =
+        'Microsoft Edge chặn tiện ích tự bấm thẻ trên trang Rewards. Riêng Daily Set và Keep earning cần bạn bấm thủ công tại rewards.bing.com/earn (dùng Google Chrome để tự động hoàn toàn). Tiện ích vẫn tự chạy Visual Search & Desktop Bing search.';
+    }
+  }
+
   function renderDailySetStatus(res) {
     if (!dailySetBadge || !dailySetInfo || !dailySetList) return;
     while (dailySetList.firstChild) {
       dailySetList.removeChild(dailySetList.firstChild);
     }
 
+    const isEdge = Boolean((res && res.isEdge) || IS_EDGE);
     const ds = res && res.ok && res.dailySet ? res.dailySet : null;
     if (!ds) {
       dailySetBadge.textContent = '-- / 3';
@@ -245,7 +298,9 @@ document.addEventListener('DOMContentLoaded', () => {
       dailySetList.style.display = 'none';
       dailySetInfo.textContent = res && res.reason === 'not_logged_in'
         ? 'Đăng nhập Microsoft Rewards để tự kiểm tra 3 nhiệm vụ Daily Set.'
-        : 'Ưu tiên hoàn thành 3 nhiệm vụ Daily Set trước khi tìm kiếm tự do.';
+        : isEdge
+          ? 'Trên Microsoft Edge, vui lòng bấm thủ công 3 nhiệm vụ Daily Set tại rewards.bing.com/earn.'
+          : 'Ưu tiên hoàn thành 3 nhiệm vụ Daily Set trước khi tìm kiếm tự do.';
       return;
     }
 
@@ -254,7 +309,9 @@ document.addEventListener('DOMContentLoaded', () => {
     dailySetBadge.classList.toggle('done', allDone);
     dailySetInfo.textContent = allDone
       ? 'Đã hoàn thành tất cả nhiệm vụ Daily Set hôm nay!'
-      : `Còn ${ds.remaining} nhiệm vụ chưa xong — sẽ ưu tiên chạy trước.`;
+      : isEdge
+        ? `Còn ${ds.remaining} nhiệm vụ — trên Edge vui lòng bấm thủ công tại rewards.bing.com/earn.`
+        : `Còn ${ds.remaining} nhiệm vụ chưa xong — sẽ tự động hoàn thành trên Chrome.`;
 
     const items = Array.isArray(ds.items) ? ds.items : [];
     if (items.length === 0) {
@@ -294,12 +351,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderBonusTasksStatus(res) {
+    const isEdge = Boolean((res && res.isEdge) || IS_EDGE);
     if (keepEarningBadge && keepEarningInfo) {
       const ke = res && res.ok && res.keepEarning ? res.keepEarning : null;
       if (!ke) {
         keepEarningBadge.textContent = '--';
         keepEarningBadge.classList.remove('done');
-        keepEarningInfo.textContent = 'Ưu tiên các thẻ có điểm';
+        keepEarningInfo.textContent = isEdge ? 'Bấm thủ công trên Edge' : 'Ưu tiên các thẻ có điểm';
       } else {
         const allKeDone = ke.remaining === 0 && (ke.total > 0 || ke.totalPoints > 0);
         if (ke.totalPoints > 0) {
@@ -310,7 +368,9 @@ document.addEventListener('DOMContentLoaded', () => {
         keepEarningBadge.classList.toggle('done', allKeDone);
         keepEarningInfo.textContent = allKeDone
           ? 'Đã xong các thẻ có điểm'
-          : `Còn ${ke.remaining} thẻ có điểm`;
+          : isEdge
+            ? `Còn ${ke.remaining} thẻ — bấm thủ công trên Edge`
+            : `Còn ${ke.remaining} thẻ có điểm`;
       }
     }
 
@@ -334,6 +394,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderRewardsStatus(res) {
+    renderEdgeManualNotice(res);
     renderDailySetStatus(res);
     renderBonusTasksStatus(res);
     if (!rewardsInfo) return;
@@ -543,6 +604,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Initialize
+  if (IS_EDGE && popupEdgeSettingsHint) {
+    popupEdgeSettingsHint.style.display = 'block';
+  }
+  renderEdgeManualNotice(null);
   loadAllSettings().then(() => requestTrendingTopics(false));
   requestStatus();
   requestRewardsStatus(false);
@@ -585,6 +650,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (openRewardsBtn) {
     openRewardsBtn.addEventListener('click', () => {
+      chrome.tabs.create({ url: 'https://rewards.bing.com/earn', active: true });
+    });
+  }
+
+  if (edgeOpenEarnBtn) {
+    edgeOpenEarnBtn.addEventListener('click', () => {
       chrome.tabs.create({ url: 'https://rewards.bing.com/earn', active: true });
     });
   }

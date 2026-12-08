@@ -70,6 +70,50 @@ let tabClosedMidSession = false;
 let badgeClearTimer = null;
 let activeAbortController = null;
 let reconcilePromise = null;
+let cachedReportActivityAction = { dplId: '', actionId: '' };
+let lastEarnHtmlMeta = { dplId: '', scriptUrls: [] };
+
+function isEdgeBrowser() {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.userAgent === 'string' &&
+    /\bEdg(?:A|iOS)?\//i.test(navigator.userAgent)
+  );
+}
+
+function cleanRscString(val) {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed || trimmed === '$undefined' || trimmed.startsWith('$')) return '';
+  return trimmed;
+}
+
+function extractReportActivityActionIdFromJs(jsText) {
+  const src = typeof jsText === 'string' ? jsText : '';
+  if (!src) return '';
+  const primary = src.match(/createServerReference\)\(["']([0-9a-f]{32,64})["'][^)]{0,160}["']reportActivity["']\)/);
+  if (primary && primary[1]) return primary[1];
+  const fallback = src.match(/["']([0-9a-f]{32,64})["'][^)]{0,160}["']reportActivity["']/);
+  return fallback && fallback[1] ? fallback[1] : '';
+}
+
+function extractEarnHtmlMeta(html) {
+  const source = typeof html === 'string' ? html : '';
+  const dplMatch = source.match(/data-dpl-id=["']([^"']+)["']/i);
+  const dplId = dplMatch && dplMatch[1] ? dplMatch[1].trim() : '';
+  const scriptUrls = [];
+  const seen = new Set();
+  const re = /src=["'](\/_next\/static\/chunks\/[^"']+\.js[^"']*)["']/g;
+  let m;
+  while ((m = re.exec(source)) !== null) {
+    const full = `https://rewards.bing.com${m[1]}`;
+    if (!seen.has(full)) {
+      seen.add(full);
+      scriptUrls.push(full);
+    }
+  }
+  return { dplId, scriptUrls };
+}
 
 // --- Helpers to build realistic Bing search URLs with common query parameters ---
 const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
@@ -508,6 +552,11 @@ function normalizeDailySet(rawDailySet) {
       complete: Boolean(entry.complete),
       points,
       promotionType: typeof entry.promotionType === 'string' ? entry.promotionType.trim() : '',
+      offerId: cleanRscString(entry.offerId),
+      hash: cleanRscString(entry.hash),
+      isPromotional: typeof entry.isPromotional === 'boolean' ? entry.isPromotional : null,
+      isLocked: entry.isLocked === true,
+      activityType: typeof entry.activityType === 'number' && Number.isFinite(entry.activityType) ? entry.activityType : null,
     });
 
     if (items.length >= MAX_DAILY_SET_ITEMS) break;
@@ -620,6 +669,11 @@ function extractDailySetFromDashboardApi(dashboard) {
       complete: isDone,
       points: maxPts,
       promotionType: String(item?.promotionType || attrs.type || '').trim(),
+      offerId: String(item?.name || item?.offerId || attrs.offerid || '').trim(),
+      hash: String(item?.hash || attrs.hash || '').trim(),
+      isPromotional: typeof item?.isPromotional === 'boolean' ? item.isPromotional : null,
+      isLocked: item?.isLocked === true || String(attrs.is_locked || '').toLowerCase() === 'true',
+      activityType: typeof item?.type === 'number' && Number.isFinite(item.type) ? item.type : null,
     };
   });
 
@@ -661,6 +715,11 @@ function normalizeKeepEarning(rawKeepEarning) {
       complete: Boolean(entry.complete),
       points,
       promotionType: typeof entry.promotionType === 'string' ? entry.promotionType.trim() : '',
+      offerId: cleanRscString(entry.offerId),
+      hash: cleanRscString(entry.hash),
+      isPromotional: typeof entry.isPromotional === 'boolean' ? entry.isPromotional : null,
+      isLocked: entry.isLocked === true,
+      activityType: typeof entry.activityType === 'number' && Number.isFinite(entry.activityType) ? entry.activityType : null,
     });
 
     if (items.length >= MAX_KEEP_EARNING_ITEMS) break;
@@ -756,6 +815,11 @@ function extractKeepEarningFromDashboardApi(dashboard) {
       complete: isDone,
       points: maxPts,
       promotionType: promoType,
+      offerId: String(item.name || item.offerId || attrs.offerid || '').trim(),
+      hash: String(item.hash || attrs.hash || '').trim(),
+      isPromotional: typeof item.isPromotional === 'boolean' ? item.isPromotional : null,
+      isLocked: item.isLocked === true || String(attrs.is_locked || '').toLowerCase() === 'true',
+      activityType: typeof item.type === 'number' && Number.isFinite(item.type) ? item.type : null,
     });
   }
 
@@ -799,6 +863,7 @@ function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
 
   return {
     ok: true,
+    isEdge: isEdgeBrowser(),
     isCompleted,
     pointProgress: safeProgress,
     pointProgressMax: safeMax,
@@ -1371,7 +1436,7 @@ async function getCachedRewardsStatusToday() {
           normalized.checkedAt = cached.checkedAt;
           return normalized;
         }
-        return cached;
+        return { ...cached, isEdge: isEdgeBrowser() };
       }
     }
   } catch (_e) {
@@ -1379,6 +1444,7 @@ async function getCachedRewardsStatusToday() {
   }
   return {
     ok: false,
+    isEdge: isEdgeBrowser(),
     reason: 'not_checked',
     error: 'Chưa kiểm tra hôm nay. Bấm "Bắt đầu" hoặc "↻" để kiểm tra.',
   };
@@ -1604,6 +1670,11 @@ function parseEarnHtmlRsc(html) {
           complete: Boolean(node.isCompleted),
           points: typeof node.points === 'number' && Number.isFinite(node.points) ? node.points : null,
           promotionType: 'daily_set_rsc',
+          offerId: cleanRscString(node.offerId),
+          hash: cleanRscString(node.hash),
+          isPromotional: typeof node.isPromotional === 'boolean' ? node.isPromotional : null,
+          isLocked: node.isLocked === true,
+          activityType: typeof node.type === 'number' && Number.isFinite(node.type) ? node.type : null,
         });
       }
     }
@@ -1625,6 +1696,11 @@ function parseEarnHtmlRsc(html) {
           complete: Boolean(card.isCompleted),
           points: card.points,
           promotionType: 'keep_earning_rsc',
+          offerId: cleanRscString(card.offerId || card.name),
+          hash: cleanRscString(card.hash),
+          isPromotional: typeof card.isPromotional === 'boolean' ? card.isPromotional : null,
+          isLocked: card.isLocked === true,
+          activityType: typeof card.type === 'number' && Number.isFinite(card.type) ? card.type : null,
         });
         if (keepItems.length >= 12) break;
       }
@@ -1785,6 +1861,7 @@ async function fetchRewardsStatusDirectly(signal) {
     }
 
     const html = await res.text();
+    lastEarnHtmlMeta = extractEarnHtmlMeta(html);
     const parsed = parseEarnHtmlRsc(html);
 
     let desktop = parsed.desktop;
@@ -2724,9 +2801,148 @@ async function runSearchSession(selectedTopics, settings, executedTopics, signal
 }
 
 /**
- * Executes uncompleted Rewards activities (Daily Set or Keep earning) sequentially on the single active tab.
+ * Dynamically discovers the Next.js Server Action ID for `reportActivity` from
+ * `/_next/static/chunks/*.js` referenced by `https://rewards.bing.com/earn`, caching per `data-dpl-id`.
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<string>}
+ */
+async function discoverReportActivityActionId(signal) {
+  if (signal && signal.aborted) return '';
+
+  if (
+    cachedReportActivityAction.actionId &&
+    (!lastEarnHtmlMeta.dplId || cachedReportActivityAction.dplId === lastEarnHtmlMeta.dplId)
+  ) {
+    return cachedReportActivityAction.actionId;
+  }
+
+  try {
+    if (!lastEarnHtmlMeta.scriptUrls || lastEarnHtmlMeta.scriptUrls.length === 0) {
+      const res = await fetch(REWARDS_EARN_URL, {
+        method: 'GET',
+        credentials: 'include',
+        redirect: 'follow',
+        cache: 'no-store',
+        signal,
+      });
+      if (!res.ok) return '';
+      const html = await res.text();
+      lastEarnHtmlMeta = extractEarnHtmlMeta(html);
+    }
+
+    if (
+      cachedReportActivityAction.actionId &&
+      lastEarnHtmlMeta.dplId &&
+      cachedReportActivityAction.dplId === lastEarnHtmlMeta.dplId
+    ) {
+      return cachedReportActivityAction.actionId;
+    }
+
+    const urls = Array.isArray(lastEarnHtmlMeta.scriptUrls) ? lastEarnHtmlMeta.scriptUrls : [];
+    const batchSize = 6;
+    for (let i = 0; i < urls.length; i += batchSize) {
+      if (signal && signal.aborted) return '';
+      const slice = urls.slice(i, i + batchSize);
+      const settled = await Promise.allSettled(
+        slice.map(async (u) => {
+          const r = await fetch(u, { credentials: 'include', signal });
+          if (!r.ok) return '';
+          const js = await r.text();
+          return extractReportActivityActionIdFromJs(js);
+        })
+      );
+      for (const entry of settled) {
+        if (entry.status === 'fulfilled' && entry.value) {
+          cachedReportActivityAction = {
+            dplId: lastEarnHtmlMeta.dplId || '',
+            actionId: entry.value,
+          };
+          return entry.value;
+        }
+      }
+    }
+  } catch (err) {
+    if (!(signal && signal.aborted)) {
+      console.warn('[Rewards Helper] Could not discover reportActivity actionId:', err);
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Self-contained page function injected into `https://rewards.bing.com/earn` (Chrome)
+ * to invoke the same-origin Next.js Server Action `reportActivity` without redirecting the tab.
+ * @param {{ actionId: string, offerId: string, hash: string, activityType?: number|null, isPromotional?: boolean|null }} payload
+ * @returns {Promise<object>}
+ */
+async function reportRewardsActivityInPage(payload) {
+  if (typeof location === 'undefined' || !location.hostname.endsWith('rewards.bing.com')) {
+    return {
+      ok: false,
+      reason: 'wrong_origin',
+      host: typeof location !== 'undefined' ? location.hostname : '',
+    };
+  }
+
+  const { actionId, offerId, hash, activityType, isPromotional } = payload || {};
+  if (!actionId || !offerId || !hash) {
+    return { ok: false, reason: 'missing_fields' };
+  }
+
+  const meta = {
+    offerid: offerId,
+    timezoneOffset: String(new Date().getTimezoneOffset()),
+  };
+  if (typeof isPromotional === 'boolean') {
+    meta.isPromotional = String(isPromotional);
+  }
+
+  try {
+    const res = await fetch('/earn', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'text/x-component',
+        'Content-Type': 'text/plain;charset=UTF-8',
+        'Next-Action': actionId,
+      },
+      body: JSON.stringify([hash, typeof activityType === 'number' ? activityType : 11, meta]),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      return {
+        ok: false,
+        reason: 'http_error',
+        status: res.status,
+        preview: text.slice(0, 160),
+      };
+    }
+    if (/(?:^|\n)\d+:E\{/.test(text)) {
+      return {
+        ok: false,
+        reason: 'action_error',
+        status: res.status,
+        preview: text.slice(0, 160),
+      };
+    }
+    const accepted = /(?:^|\n)\d+:true\b/.test(text);
+    return { ok: true, accepted, status: res.status };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: 'fetch_error',
+      error: err && err.message ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * Executes uncompleted Rewards activities (Daily Set or Keep earning) directly via
+ * same-origin `reportActivity` on the `rewards.bing.com/earn` tab (Chrome) WITHOUT redirecting
+ * the tab to destination links. On Microsoft Edge, skips cleanly for manual completion.
  * @param {object} params
- * @returns {Promise<{ completedCount: number, stopped: boolean }>}
+ * @returns {Promise<{ completedCount: number, skippedManualCount: number, manualRequired: boolean, stopped: boolean }>}
  */
 async function runActivityTasksOnTab({
   tabId,
@@ -2741,22 +2957,56 @@ async function runActivityTasksOnTab({
   logPrefix = '[Daily]',
 }) {
   let completedCount = 0;
-  const items = Array.isArray(pendingItems) ? pendingItems : [];
+  const items = (Array.isArray(pendingItems) ? pendingItems : []).filter(
+    (item) => item && !item.complete && item.isLocked !== true
+  );
   if (items.length === 0) {
-    return { completedCount: 0, stopped: false };
+    return { completedCount: 0, skippedManualCount: 0, manualRequired: false, stopped: false };
+  }
+
+  if (isEdgeBrowser()) {
+    console.log(
+      `[Rewards Helper] ${logPrefix} Microsoft Edge detected — skipping ${items.length} item(s) for manual click on rewards.bing.com/earn.`
+    );
+    return {
+      completedCount: 0,
+      skippedManualCount: items.length,
+      manualRequired: true,
+      stopped: false,
+    };
+  }
+
+  const actionId = await discoverReportActivityActionId(signal);
+  if (stopRequested || tabClosedMidSession) {
+    return { completedCount: 0, skippedManualCount: 0, manualRequired: false, stopped: true };
+  }
+  if (!actionId) {
+    console.warn(`[Rewards Helper] ${logPrefix} Không tìm thấy Next-Action reportActivity — bỏ qua.`);
+    return {
+      completedCount: 0,
+      skippedManualCount: items.length,
+      manualRequired: false,
+      stopped: stopRequested || tabClosedMidSession,
+    };
+  }
+
+  await waitForTabComplete(tabId, 5000, signal);
+  if (stopRequested || tabClosedMidSession) {
+    return { completedCount: 0, skippedManualCount: 0, manualRequired: false, stopped: true };
   }
 
   for (let idx = 0; idx < items.length; idx++) {
     if (stopRequested || tabClosedMidSession) {
-      return { completedCount, stopped: true };
+      return { completedCount, skippedManualCount: 0, manualRequired: false, stopped: true };
     }
 
     const item = items[idx];
-    const title = (item && item.title) ? String(item.title).trim() : `${phaseTitle} task`;
+    const title = item && item.title ? String(item.title).trim() : `${phaseTitle} task`;
+    const offerId = cleanRscString(item && item.offerId);
+    const hash = cleanRscString(item && item.hash);
 
-    const targetUrl = sanitizeDailySetUrl(item && item.destinationUrl);
-    if (!targetUrl) {
-      console.warn(`${logPrefix} Bỏ qua "${title}" vì không tìm thấy liên kết đích hợp lệ từ trang Rewards.`);
+    if (!offerId || !hash) {
+      console.warn(`${logPrefix} Bỏ qua "${title}" vì thiếu offerId/hash từ trang Rewards.`);
       continue;
     }
 
@@ -2771,37 +3021,91 @@ async function runActivityTasksOnTab({
     await persistSessionState();
     sendStatus();
 
-    const loadWaiter = createTabLoadWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
-    try {
-      await chrome.tabs.update(tabId, { url: targetUrl });
-    } catch (error) {
-      loadWaiter.cancel();
-      console.warn(`Failed to navigate ${phaseTitle} task (tab may have been closed):`, error);
-      tabClosedMidSession = true;
-      activeTabId = null;
-      return { completedCount, stopped: true };
+    const invokePayload = {
+      actionId,
+      offerId,
+      hash,
+      activityType: typeof item.activityType === 'number' ? item.activityType : null,
+      isPromotional: typeof item.isPromotional === 'boolean' ? item.isPromotional : null,
+    };
+
+    let reportRes = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const execResults = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: reportRewardsActivityInPage,
+          args: [invokePayload],
+        });
+        reportRes = execResults && execResults[0] ? execResults[0].result : null;
+      } catch (scriptErr) {
+        const errMsg = scriptErr && scriptErr.message ? scriptErr.message : String(scriptErr || '');
+        if (/cannot be scripted|extensions gallery/i.test(errMsg)) {
+          console.warn(
+            `[Rewards Helper] ${logPrefix} Trình duyệt chặn scripting trên rewards.bing.com — chuyển sang chế độ thủ công.`
+          );
+          return {
+            completedCount,
+            skippedManualCount: items.length - idx,
+            manualRequired: true,
+            stopped: false,
+          };
+        }
+        console.warn(`[Rewards Helper] ${logPrefix} executeScript failed for "${title}":`, errMsg);
+        if (/no tab with id/i.test(errMsg)) {
+          tabClosedMidSession = true;
+          activeTabId = null;
+          return { completedCount, skippedManualCount: 0, manualRequired: false, stopped: true };
+        }
+        break;
+      }
+
+      if (reportRes && reportRes.reason === 'wrong_origin' && attempt === 0) {
+        await abortableSleep(1200, signal);
+        await waitForTabComplete(tabId, 4000, signal);
+        if (stopRequested || tabClosedMidSession) {
+          return { completedCount, skippedManualCount: 0, manualRequired: false, stopped: true };
+        }
+        continue;
+      }
+      break;
     }
 
-    await loadWaiter.promise;
     if (stopRequested || tabClosedMidSession) {
-      return { completedCount, stopped: true };
+      return { completedCount, skippedManualCount: 0, manualRequired: false, stopped: true };
     }
 
-    openedTabs++;
-    completedCount++;
-    executedTopics.push(`${logPrefix} ${title}`);
-    await persistSessionState();
-    sendStatus();
+    if (reportRes && reportRes.ok && reportRes.accepted) {
+      openedTabs++;
+      completedCount++;
+      executedTopics.push(`${logPrefix} ${title}`);
+      await persistSessionState();
+      sendStatus();
+      console.log(`[Rewards Helper] ${logPrefix} reported OK: ${title}`);
+    } else if (reportRes && reportRes.ok) {
+      console.warn(
+        `[Rewards Helper] ${logPrefix} server returned false (có thể là quiz/poll hoặc đã hoàn thành): ${title}`
+      );
+    } else {
+      console.warn(`[Rewards Helper] ${logPrefix} reportActivity failed for "${title}":`, reportRes || 'no_result');
+    }
 
-    const settleMs = settings.delayMode === 'immediate'
-      ? DAILY_TASK_SETTLE_MS
-      : settings.delayMode === 'fixed'
-        ? Math.max(2000, settings.fixedDelaySeconds * 1000)
-        : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
-    await abortableSleep(settleMs, signal);
+    if (idx < items.length - 1 || (reportRes && reportRes.ok && reportRes.accepted)) {
+      const settleMs = settings.delayMode === 'immediate'
+        ? 1500
+        : settings.delayMode === 'fixed'
+          ? Math.max(1500, settings.fixedDelaySeconds * 1000)
+          : randInt(2500, 5000);
+      await abortableSleep(settleMs, signal);
+    }
   }
 
-  return { completedCount, stopped: stopRequested || tabClosedMidSession };
+  return {
+    completedCount,
+    skippedManualCount: 0,
+    manualRequired: false,
+    stopped: stopRequested || tabClosedMidSession,
+  };
 }
 
 /**
@@ -2905,6 +3209,9 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
 
   let rotated = false;
   let keepTabOpenForLogin = false;
+  let keepTabOpenForManual = false;
+  let edgeManualSkippedDaily = 0;
+  let edgeManualSkippedKeep = 0;
   let previousPointProgress = -1;
   let hasRunFreeSearchBatch = false;
   const attemptedDailyKeys = new Set();
@@ -2967,14 +3274,14 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         rewards.dailySet.items.length > 0
       ) {
         const pendingDaily = rewards.dailySet.items.filter((item) => {
-          if (!item || item.complete) return false;
-          const key = (item.destinationUrl || item.title || '').toLowerCase();
+          if (!item || item.complete || item.isLocked === true) return false;
+          const key = (item.offerId || item.title || '').toLowerCase();
           return Boolean(key) && !attemptedDailyKeys.has(key);
         });
 
         if (pendingDaily.length > 0) {
           for (const item of pendingDaily) {
-            const key = (item.destinationUrl || item.title || '').toLowerCase();
+            const key = (item.offerId || item.title || '').toLowerCase();
             if (key) attemptedDailyKeys.add(key);
           }
 
@@ -2991,6 +3298,13 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
             badgePrefix: 'D',
             logPrefix: '[Daily]',
           });
+          if (dailyRes.manualRequired) {
+            edgeManualSkippedDaily += dailyRes.skippedManualCount || pendingDaily.length;
+            sessionPhase = 'checking';
+            sessionPhaseLabel = 'Edge: Daily Set cần bấm thủ công → Đang chạy mục tiếp theo...';
+            await persistSessionState();
+            sendStatus();
+          }
           if (dailyRes.completedCount > 0) ranPriorityTasks = true;
           if (dailyRes.stopped || stopRequested || tabClosedMidSession) {
             break;
@@ -3006,14 +3320,14 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         rewards.keepEarning.items.length > 0
       ) {
         const pendingKeep = rewards.keepEarning.items.filter((item) => {
-          if (!item || item.complete || !item.points || item.points <= 0) return false;
-          const key = (item.destinationUrl || item.title || '').toLowerCase();
+          if (!item || item.complete || item.isLocked === true || !item.points || item.points <= 0) return false;
+          const key = (item.offerId || item.title || '').toLowerCase();
           return Boolean(key) && !attemptedKeepKeys.has(key);
         });
 
         if (pendingKeep.length > 0) {
           for (const item of pendingKeep) {
-            const key = (item.destinationUrl || item.title || '').toLowerCase();
+            const key = (item.offerId || item.title || '').toLowerCase();
             if (key) attemptedKeepKeys.add(key);
           }
 
@@ -3030,6 +3344,13 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
             badgePrefix: 'K',
             logPrefix: '[Keep]',
           });
+          if (keepRes.manualRequired) {
+            edgeManualSkippedKeep += keepRes.skippedManualCount || pendingKeep.length;
+            sessionPhase = 'checking';
+            sessionPhaseLabel = 'Edge: Keep earning cần bấm thủ công → Đang chạy mục tiếp theo...';
+            await persistSessionState();
+            sendStatus();
+          }
           if (keepRes.completedCount > 0) ranPriorityTasks = true;
           if (keepRes.stopped || stopRequested || tabClosedMidSession) {
             break;
@@ -3058,23 +3379,31 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         }
       }
 
-      // Re-check Rewards page once after priority tasks to refresh statuses & Desktop count
+      // Re-check Rewards status once after priority tasks to refresh statuses & Desktop count
       if (ranPriorityTasks) {
         sessionPhase = 'checking';
         sessionPhaseLabel = 'Đang xác nhận lại Rewards & Desktop...';
         await persistSessionState();
         sendStatus();
-        try {
-          await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
-        } catch (_reNavErr) {
-          tabClosedMidSession = true;
-          activeTabId = null;
-          break;
-        }
-        rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
-        if (stopRequested || tabClosedMidSession || !rewards.ok) {
-          if (!rewards.ok) keepTabOpenForLogin = true;
-          break;
+        await abortableSleep(1200, signal);
+        if (stopRequested || tabClosedMidSession) break;
+        const refreshed = await fetchRewardsStatusDirectly(signal);
+        if (stopRequested || tabClosedMidSession) break;
+        if (refreshed && refreshed.ok) {
+          rewards = refreshed;
+        } else {
+          try {
+            await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
+          } catch (_reNavErr) {
+            tabClosedMidSession = true;
+            activeTabId = null;
+            break;
+          }
+          rewards = await scrapeRewardsDesktopFromTab(tabId, signal);
+          if (stopRequested || tabClosedMidSession || !rewards.ok) {
+            if (!rewards.ok) keepTabOpenForLogin = true;
+            break;
+          }
         }
       }
 
@@ -3087,6 +3416,10 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
 
       // Phase 4: Free Bing searches until Desktop quota is satisfied
       if (rewards.isCompleted || rewards.remainingSearches <= 0) {
+        if (edgeManualSkippedDaily > 0 || edgeManualSkippedKeep > 0) {
+          keepTabOpenForManual = true;
+          await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+        }
         break;
       }
 
@@ -3143,6 +3476,7 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
     if (
       settings.autoCloseTab &&
       !keepTabOpenForLogin &&
+      !keepTabOpenForManual &&
       !stopRequested &&
       !tabClosedMidSession
     ) {
@@ -3215,7 +3549,9 @@ async function runManualWithDailySetFirst(selectedTopics, settings, executedTopi
 
     if (rewards.ok) {
       if (settings.prioritizeDailySet && rewards.dailySet && Array.isArray(rewards.dailySet.items)) {
-        const pendingDaily = rewards.dailySet.items.filter((item) => item && !item.complete);
+        const pendingDaily = rewards.dailySet.items.filter(
+          (item) => item && !item.complete && item.isLocked !== true
+        );
         if (pendingDaily.length > 0) {
           totalTabs = pendingDaily.length + selectedTopics.length;
           const dailyRes = await runActivityTasksOnTab({
@@ -3230,13 +3566,19 @@ async function runManualWithDailySetFirst(selectedTopics, settings, executedTopi
             badgePrefix: 'D',
             logPrefix: '[Daily]',
           });
+          if (dailyRes.manualRequired) {
+            sessionPhase = 'checking';
+            sessionPhaseLabel = 'Edge: Daily Set cần bấm thủ công → Đang chạy mục tiếp theo...';
+            await persistSessionState();
+            sendStatus();
+          }
           if (dailyRes.stopped || stopRequested || tabClosedMidSession) return;
         }
       }
 
       if (settings.autoKeepEarning && rewards.keepEarning && Array.isArray(rewards.keepEarning.items)) {
         const pendingKeep = rewards.keepEarning.items.filter(
-          (item) => item && !item.complete && item.points > 0
+          (item) => item && !item.complete && item.isLocked !== true && item.points > 0
         );
         if (pendingKeep.length > 0) {
           totalTabs = executedTopics.length + pendingKeep.length + selectedTopics.length;
@@ -3252,6 +3594,12 @@ async function runManualWithDailySetFirst(selectedTopics, settings, executedTopi
             badgePrefix: 'K',
             logPrefix: '[Keep]',
           });
+          if (keepRes.manualRequired) {
+            sessionPhase = 'checking';
+            sessionPhaseLabel = 'Edge: Keep earning cần bấm thủ công → Đang chạy mục tiếp theo...';
+            await persistSessionState();
+            sendStatus();
+          }
           if (keepRes.stopped || stopRequested || tabClosedMidSession) return;
         }
       }
@@ -3477,6 +3825,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         totalTabs,
         phase: sessionPhase,
         phaseLabel: sessionPhaseLabel,
+        isEdge: isEdgeBrowser(),
       }))
       .catch(() => sendResponse({
         isRunning,
@@ -3484,6 +3833,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         totalTabs,
         phase: sessionPhase,
         phaseLabel: sessionPhaseLabel,
+        isEdge: isEdgeBrowser(),
       }));
     return true;
   }
