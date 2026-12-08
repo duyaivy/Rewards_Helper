@@ -142,6 +142,10 @@ npm install -D playwright && npx playwright install chromium
 node scripts/playwright-rewards.mjs --run
 ```
 
+## 📄 Giấy phép
+
+Phát hành theo [Giấy phép MIT](LICENSE). Phát triển & mở rộng bởi **duyaivy** (2026) dựa trên mã nguồn gốc của **minibom4** (2024).
+
 ---
 
 <p align="center">Rewards Helper ©2026 · by duyaivy · Phiên bản 1.3.0</p>

@@ -86,6 +86,10 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 - **Popup / Dashboard:** Right-click and select **Inspect**.
 - **Playwright Live Inspector:** Run `node scripts/playwright-rewards.mjs --inspect`.
 
+## 📄 License
+
+Licensed under the [MIT License](LICENSE). Original project by **minibom4** (2024); redesigned and extended by **duyaivy** (2026).
+
 ---
 
 <p align="center">Rewards Helper ©2026 · by duyaivy · Version 1.3.0</p>
