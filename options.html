@@ -307,6 +307,33 @@
       border-radius: 0 10px 10px 0;
       display: none;
     }
+    .stealth-detail-box {
+      margin: 10px 0 12px;
+      padding: 11px 14px;
+      background: #FFFFFF;
+      border: 1px solid #EAE4DA;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #57524C;
+    }
+    .stealth-detail-title {
+      font-weight: 700;
+      color: #C2410C;
+      margin-bottom: 3px;
+    }
+    .stealth-detail-summary {
+      color: #4B4641;
+      margin-bottom: 6px;
+    }
+    .stealth-detail-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      color: #6B6661;
+    }
     .checkbox-group {
       display: flex;
       flex-direction: column;
@@ -667,13 +694,17 @@
               <label><input type="radio" name="stealthLevel" value="balanced" checked> Cân bằng (Khuyên dùng)</label>
               <label><input type="radio" name="stealthLevel" value="strict"> An toàn cao (Chống cooldown)</label>
             </div>
-            <div class="hint" style="margin-bottom: 12px;">Mức <strong>Cân bằng</strong> gõ tự nhiên, cuộn đa nhịp, click ~45% kết quả &amp; nghỉ ngắn mỗi 4–6 lượt. Mức <strong>An toàn cao</strong> đọc kỹ hơn và nghỉ dài hơn để hạn chế tối đa cooldown 15 phút.</div>
+            <div id="stealthLevelDetail" class="stealth-detail-box" aria-live="polite">
+              <div id="stealthDetailTitle" class="stealth-detail-title"></div>
+              <div id="stealthDetailSummary" class="stealth-detail-summary"></div>
+              <ul id="stealthDetailList" class="stealth-detail-list"></ul>
+            </div>
             <div class="checkbox-group">
               <label class="checkbox-card">
                 <input type="checkbox" id="humanTyping" checked>
                 <span>
                   <span class="checkbox-title">Gõ từng ký tự vào ô tìm kiếm Bing</span>
-                  <span class="checkbox-desc">Gõ trực tiếp vào thanh tìm kiếm thay vì nhảy URL, giúp Bing tự tạo tham số phiên thật.</span>
+                  <span class="checkbox-desc">Gõ trực tiếp vào thanh tìm kiếm với nhịp nhanh/chậm, ngắt nghỉ suy nghĩ ngẫu nhiên và thỉnh thoảng gõ nhầm rồi xóa như người thật.</span>
                 </span>
               </label>
               <label class="checkbox-card">

@@ -1,6 +1,38 @@
 const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
 const ALLOWED_RUN_MODES = ['auto_desktop', 'manual'];
 const ALLOWED_STEALTH_LEVELS = ['light', 'balanced', 'strict'];
+const STEALTH_LEVEL_DESCRIPTIONS = {
+  light: {
+    badge: 'Nhẹ · Ưu tiên tốc độ',
+    summary: 'Giả lập cơ bản để hoàn thành nhanh, ít dừng nghỉ.',
+    bullets: [
+      'Gõ nhanh theo nhịp (25–70ms/ký tự), ngắt nghỉ nhẹ 0.3–0.6s & gõ nhầm sửa 4%',
+      'Cuộn 1–2 nhịp, di chuột 45%, mở FAQ 8%',
+      'Click ~22% kết quả và đọc 2.5–4.8 giây rồi quay lại',
+      'Nghỉ ngắn 8–16s mỗi 6–8 lượt · Delay ngẫu nhiên 3.5–11s',
+    ],
+  },
+  balanced: {
+    badge: 'Cân bằng · Khuyên dùng',
+    summary: 'Cân đối giữa độ tự nhiên như người thật và tốc độ chạy.',
+    bullets: [
+      'Gõ tự nhiên theo nhịp (40–115ms/ký tự), ngắt nghỉ 0.4–1s & gõ nhầm sửa 8%',
+      'Cuộn 2–4 nhịp (30% cuộn ngược), di chuột 70%, mở FAQ 15%',
+      'Click ~45% kết quả và đọc 3.8–8.2 giây rồi quay lại',
+      'Nghỉ ngắn 15–32s mỗi 4–6 lượt · Delay ngẫu nhiên 5–16s',
+    ],
+  },
+  strict: {
+    badge: 'An toàn cao · Chống cooldown 15 phút',
+    summary: 'Giả lập đọc kỹ và giãn nhịp tối đa để giảm nguy cơ bị giới hạn điểm.',
+    bullets: [
+      'Gõ chậm theo nhịp (55–145ms/ký tự), ngắt nghỉ 0.5–1.5s & gõ nhầm sửa 11%',
+      'Cuộn 3–5 nhịp (40% cuộn ngược), di chuột 85%, mở FAQ 22%',
+      'Click ~65% kết quả và đọc 5.2–11.5 giây rồi quay lại',
+      'Nghỉ dài 25–52s mỗi 3–4 lượt · Delay ngẫu nhiên 8–22s',
+    ],
+  },
+};
 const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
 const MIN_TABS = 1;
 const MAX_TABS = 100;
@@ -63,6 +95,9 @@ const UI = {
       antiDetectionEnabledCheckbox: document.getElementById('antiDetectionEnabled'),
       stealthSettingsPanelDiv: document.getElementById('stealthSettingsPanel'),
       stealthLevelRadios: document.querySelectorAll('input[name="stealthLevel"]'),
+      stealthDetailTitle: document.getElementById('stealthDetailTitle'),
+      stealthDetailSummary: document.getElementById('stealthDetailSummary'),
+      stealthDetailList: document.getElementById('stealthDetailList'),
       humanTypingCheckbox: document.getElementById('humanTyping'),
       humanScrollCheckbox: document.getElementById('humanScroll'),
       humanClickResultCheckbox: document.getElementById('humanClickResult'),
@@ -121,6 +156,27 @@ const UI = {
 
     if (this.elements.signatureDiv) this.elements.signatureDiv.textContent = signatureText;
     if (this.elements.versionDisplay) this.elements.versionDisplay.textContent = version;
+  },
+
+  renderStealthLevelDetail(level) {
+    const info = STEALTH_LEVEL_DESCRIPTIONS[level] || STEALTH_LEVEL_DESCRIPTIONS.balanced;
+    if (this.elements.stealthDetailTitle) {
+      this.elements.stealthDetailTitle.textContent = info.badge;
+    }
+    if (this.elements.stealthDetailSummary) {
+      this.elements.stealthDetailSummary.textContent = info.summary;
+    }
+    if (this.elements.stealthDetailList) {
+      const list = this.elements.stealthDetailList;
+      while (list.firstChild) {
+        list.removeChild(list.firstChild);
+      }
+      for (const item of info.bullets) {
+        const li = document.createElement('li');
+        li.textContent = item;
+        list.appendChild(li);
+      }
+    }
   },
 
   populateSettings(settings) {
@@ -200,6 +256,7 @@ const UI = {
         radio.checked = radio.value === selectedStealthLevel;
       });
     }
+    this.renderStealthLevelDetail(selectedStealthLevel);
     if (this.elements.humanTypingCheckbox) {
       this.elements.humanTypingCheckbox.checked =
         typeof settings.humanTyping === 'boolean' ? settings.humanTyping : true;
@@ -572,6 +629,15 @@ const App = {
     if (UI.elements.antiDetectionEnabledCheckbox && UI.elements.stealthSettingsPanelDiv) {
       UI.elements.antiDetectionEnabledCheckbox.addEventListener('change', (e) => {
         UI.elements.stealthSettingsPanelDiv.style.display = e.target.checked ? 'block' : 'none';
+      });
+    }
+    if (UI.elements.stealthLevelRadios) {
+      UI.elements.stealthLevelRadios.forEach((radio) => {
+        radio.addEventListener('change', (e) => {
+          if (e.target && e.target.checked) {
+            UI.renderStealthLevelDetail(e.target.value);
+          }
+        });
       });
     }
 

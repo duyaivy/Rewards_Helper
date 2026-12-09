@@ -1,6 +1,38 @@
 const ALLOWED_DELAY_MODES = ['immediate', 'fixed', 'random'];
 const ALLOWED_RUN_MODES = ['auto_desktop', 'manual'];
 const ALLOWED_STEALTH_LEVELS = ['light', 'balanced', 'strict'];
+const STEALTH_LEVEL_DESCRIPTIONS = {
+  light: {
+    badge: 'Nhẹ · Ưu tiên tốc độ',
+    summary: 'Giả lập cơ bản để hoàn thành nhanh, ít dừng nghỉ.',
+    bullets: [
+      'Gõ nhanh theo nhịp (25–70ms/ký tự), ngắt nghỉ nhẹ 0.3–0.6s & gõ nhầm sửa 4%',
+      'Cuộn 1–2 nhịp, di chuột 45%, mở FAQ 8%',
+      'Click ~22% kết quả và đọc 2.5–4.8 giây rồi quay lại',
+      'Nghỉ ngắn 8–16s mỗi 6–8 lượt · Delay ngẫu nhiên 3.5–11s',
+    ],
+  },
+  balanced: {
+    badge: 'Cân bằng · Khuyên dùng',
+    summary: 'Cân đối giữa độ tự nhiên như người thật và tốc độ chạy.',
+    bullets: [
+      'Gõ tự nhiên theo nhịp (40–115ms/ký tự), ngắt nghỉ 0.4–1s & gõ nhầm sửa 8%',
+      'Cuộn 2–4 nhịp (30% cuộn ngược), di chuột 70%, mở FAQ 15%',
+      'Click ~45% kết quả và đọc 3.8–8.2 giây rồi quay lại',
+      'Nghỉ ngắn 15–32s mỗi 4–6 lượt · Delay ngẫu nhiên 5–16s',
+    ],
+  },
+  strict: {
+    badge: 'An toàn cao · Chống cooldown 15 phút',
+    summary: 'Giả lập đọc kỹ và giãn nhịp tối đa để giảm nguy cơ bị giới hạn điểm.',
+    bullets: [
+      'Gõ chậm theo nhịp (55–145ms/ký tự), ngắt nghỉ 0.5–1.5s & gõ nhầm sửa 11%',
+      'Cuộn 3–5 nhịp (40% cuộn ngược), di chuột 85%, mở FAQ 22%',
+      'Click ~65% kết quả và đọc 5.2–11.5 giây rồi quay lại',
+      'Nghỉ dài 25–52s mỗi 3–4 lượt · Delay ngẫu nhiên 8–22s',
+    ],
+  },
+};
 const ALLOWED_TRENDING_SOURCES = ['google_trends', 'vnexpress', 'tuoitre', 'dantri', 'google_news'];
 const MIN_TABS = 1;
 const MAX_TABS = 100;
@@ -104,6 +136,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const antiDetectionEnabledCheckbox = document.getElementById('popupAntiDetectionEnabled');
   const stealthLevelWrap = document.getElementById('popupStealthLevelWrap');
   const stealthLevelRadios = document.querySelectorAll('input[name="popupStealthLevel"]');
+  const stealthDetailTitle = document.getElementById('popupStealthDetailTitle');
+  const stealthDetailSummary = document.getElementById('popupStealthDetailSummary');
+  const stealthDetailList = document.getElementById('popupStealthDetailList');
   const prioritizeDailySetCheckbox = document.getElementById('popupPrioritizeDailySet');
   const autoKeepEarningCheckbox = document.getElementById('popupAutoKeepEarning');
   const autoVisualSearchCheckbox = document.getElementById('popupAutoVisualSearch');
@@ -150,6 +185,26 @@ document.addEventListener('DOMContentLoaded', () => {
     tabPanels.forEach((panel) => {
       panel.classList.toggle('active', panel.id === `tab-${tabName}`);
     });
+  }
+
+  function renderStealthLevelDetail(level) {
+    const info = STEALTH_LEVEL_DESCRIPTIONS[level] || STEALTH_LEVEL_DESCRIPTIONS.balanced;
+    if (stealthDetailTitle) {
+      stealthDetailTitle.textContent = info.badge;
+    }
+    if (stealthDetailSummary) {
+      stealthDetailSummary.textContent = info.summary;
+    }
+    if (stealthDetailList) {
+      while (stealthDetailList.firstChild) {
+        stealthDetailList.removeChild(stealthDetailList.firstChild);
+      }
+      for (const item of info.bullets) {
+        const li = document.createElement('li');
+        li.textContent = item;
+        stealthDetailList.appendChild(li);
+      }
+    }
   }
 
   function updateRunModeUI(runMode, manualCount, hasPriorityTasks = true) {
@@ -554,6 +609,7 @@ document.addEventListener('DOMContentLoaded', () => {
       stealthLevelRadios.forEach((radio) => {
         radio.checked = radio.value === selectedStealthLevel;
       });
+      renderStealthLevelDetail(selectedStealthLevel);
 
       const activeSources = Array.isArray(settings.trendingSources) && settings.trendingSources.length > 0
         ? settings.trendingSources.filter((id) => ALLOWED_TRENDING_SOURCES.includes(id))
@@ -574,6 +630,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } catch (_err) {
       updateRunModeUI('auto_desktop', 1);
+      renderStealthLevelDetail('balanced');
     }
   }
 
@@ -732,6 +789,14 @@ document.addEventListener('DOMContentLoaded', () => {
       stealthLevelWrap.style.display = e.target.checked ? 'block' : 'none';
     });
   }
+
+  stealthLevelRadios.forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      if (e.target && e.target.checked) {
+        renderStealthLevelDetail(e.target.value);
+      }
+    });
+  });
 
   if (saveSettingsBtn) {
     saveSettingsBtn.addEventListener('click', async () => {

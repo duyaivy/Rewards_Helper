@@ -9,6 +9,14 @@ const STEALTH_PROFILES = {
     wordPauseMinMs: 60,
     wordPauseMaxMs: 160,
     typoChance: 0.04,
+    thinkPauseChance: 0.12,
+    thinkPauseMinMs: 260,
+    thinkPauseMaxMs: 620,
+    midWordPauseChance: 0.03,
+    midWordPauseMinMs: 150,
+    midWordPauseMaxMs: 320,
+    maxThinkPauses: 1,
+    typingDeadlineMs: 8000,
     submitPauseMinMs: 250,
     submitPauseMaxMs: 650,
     initialReadMinMs: 700,
@@ -40,6 +48,14 @@ const STEALTH_PROFILES = {
     wordPauseMinMs: 90,
     wordPauseMaxMs: 240,
     typoChance: 0.08,
+    thinkPauseChance: 0.22,
+    thinkPauseMinMs: 380,
+    thinkPauseMaxMs: 950,
+    midWordPauseChance: 0.05,
+    midWordPauseMinMs: 200,
+    midWordPauseMaxMs: 460,
+    maxThinkPauses: 2,
+    typingDeadlineMs: 11000,
     submitPauseMinMs: 450,
     submitPauseMaxMs: 1150,
     initialReadMinMs: 1200,
@@ -71,6 +87,14 @@ const STEALTH_PROFILES = {
     wordPauseMinMs: 130,
     wordPauseMaxMs: 340,
     typoChance: 0.11,
+    thinkPauseChance: 0.32,
+    thinkPauseMinMs: 520,
+    thinkPauseMaxMs: 1450,
+    midWordPauseChance: 0.07,
+    midWordPauseMinMs: 260,
+    midWordPauseMaxMs: 600,
+    maxThinkPauses: 3,
+    typingDeadlineMs: 14500,
     submitPauseMinMs: 650,
     submitPauseMaxMs: 1600,
     initialReadMinMs: 1800,
@@ -2942,6 +2966,12 @@ async function resolveTopicPoolSettings(settings, targetCount) {
 async function typeAndSubmitBingSearchInPage(query, cfg) {
   const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
   const randLocal = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+  const skewedRandLocal = (min, max) => {
+    if (max <= min) return min;
+    const bell = (Math.random() + Math.random()) / 2;
+    const skewed = Math.pow(bell, 1.15);
+    return Math.max(min, Math.min(max, Math.round(min + skewed * (max - min))));
+  };
 
   const input =
     document.querySelector('#sb_form_q') ||
@@ -2957,6 +2987,14 @@ async function typeAndSubmitBingSearchInPage(query, cfg) {
   const wordPauseMin = Math.max(30, Number(cfg && cfg.wordPauseMinMs) || 90);
   const wordPauseMax = Math.max(wordPauseMin, Number(cfg && cfg.wordPauseMaxMs) || 240);
   const typoChance = typeof (cfg && cfg.typoChance) === 'number' ? cfg.typoChance : 0.08;
+  const thinkPauseChance = typeof (cfg && cfg.thinkPauseChance) === 'number' ? cfg.thinkPauseChance : 0.22;
+  const thinkPauseMin = Math.max(120, Number(cfg && cfg.thinkPauseMinMs) || 380);
+  const thinkPauseMax = Math.max(thinkPauseMin, Number(cfg && cfg.thinkPauseMaxMs) || 950);
+  const midWordPauseChance = typeof (cfg && cfg.midWordPauseChance) === 'number' ? cfg.midWordPauseChance : 0.05;
+  const midWordPauseMin = Math.max(100, Number(cfg && cfg.midWordPauseMinMs) || 200);
+  const midWordPauseMax = Math.max(midWordPauseMin, Number(cfg && cfg.midWordPauseMaxMs) || 460);
+  const maxThinkPauses = Math.max(0, Number.isFinite(Number(cfg && cfg.maxThinkPauses)) ? Number(cfg.maxThinkPauses) : 2);
+  const typingDeadlineMs = Math.max(4000, Number(cfg && cfg.typingDeadlineMs) || 11000);
   const submitPauseMin = Math.max(150, Number(cfg && cfg.submitPauseMinMs) || 450);
   const submitPauseMax = Math.max(submitPauseMin, Number(cfg && cfg.submitPauseMaxMs) || 1150);
 
@@ -3009,10 +3047,12 @@ async function typeAndSubmitBingSearchInPage(query, cfg) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }
     await sleepLocal(randLocal(120, 260));
+  } else {
+    await sleepLocal(randLocal(120, 340));
   }
 
   const chars = Array.from(String(query || ''));
-  const deadline = Date.now() + 5500;
+  const deadline = Date.now() + typingDeadlineMs;
   const adjacentKeys = {
     a: 'sq', b: 'vn', c: 'xv', d: 'sf', e: 'wr', f: 'dg', g: 'fh', h: 'gj',
     i: 'uo', j: 'hk', k: 'jl', l: 'k', m: 'n', n: 'bm', o: 'ip', p: 'o',
@@ -3023,6 +3063,11 @@ async function typeAndSubmitBingSearchInPage(query, cfg) {
   let madeTypo = false;
   let throttled = false;
   let idx = 0;
+  let burstCharsLeft = randLocal(3, 7);
+  let burstSpeedFactor = 0.8 + Math.random() * 0.45;
+  let thinkPausesUsed = 0;
+  let midWordPausesUsed = 0;
+  let wordsTyped = 0;
 
   while (idx < chars.length) {
     const remainingMs = deadline - Date.now();
@@ -3038,9 +3083,16 @@ async function typeAndSubmitBingSearchInPage(query, cfg) {
       break;
     }
 
-    const chunkSize = throttled ? randLocal(4, 8) : 1;
+    const chunkSize = throttled ? randLocal(2, 6) : 1;
     const chunk = chars.slice(idx, idx + chunkSize).join('');
     idx += chunk.length;
+    if (!throttled) {
+      burstCharsLeft--;
+      if (burstCharsLeft <= 0) {
+        burstCharsLeft = randLocal(3, 7);
+        burstSpeedFactor = 0.78 + Math.random() * 0.5;
+      }
+    }
 
     // Optional single realistic typo + backspace on plain ASCII lowercase letters
     if (
@@ -3091,13 +3143,58 @@ async function typeAndSubmitBingSearchInPage(query, cfg) {
     input.dispatchEvent(new KeyboardEvent('keyup', { key: keyLabel, bubbles: true }));
 
     if (idx < chars.length) {
-      const targetWait = chunk === ' '
-        ? randLocal(wordPauseMin, wordPauseMax)
-        : randLocal(typingMin, typingMax);
+      const minCharWait = Math.max(15, Math.round(typingMin * 0.7));
+      const maxCharWait = Math.round(typingMax * 1.45);
+      let baseWait;
+      if (chunk === ' ') {
+        wordsTyped++;
+        baseWait = skewedRandLocal(wordPauseMin, wordPauseMax);
+      } else {
+        baseWait = Math.max(
+          minCharWait,
+          Math.min(maxCharWait, Math.round(skewedRandLocal(typingMin, typingMax) * burstSpeedFactor))
+        );
+      }
+
+      const charsLeft = chars.length - idx;
+      const msLeft = deadline - Date.now();
+      if (
+        !throttled &&
+        chunk === ' ' &&
+        wordsTyped >= 1 &&
+        charsLeft >= 3 &&
+        thinkPausesUsed < maxThinkPauses &&
+        msLeft > thinkPauseMax + 1200 &&
+        Math.random() < thinkPauseChance
+      ) {
+        thinkPausesUsed++;
+        baseWait += skewedRandLocal(thinkPauseMin, thinkPauseMax);
+      } else if (
+        !throttled &&
+        chunk !== ' ' &&
+        idx >= 3 &&
+        charsLeft >= 3 &&
+        midWordPausesUsed < 2 &&
+        msLeft > midWordPauseMax + 1200 &&
+        Math.random() < midWordPauseChance
+      ) {
+        midWordPausesUsed++;
+        baseWait += skewedRandLocal(midWordPauseMin, midWordPauseMax);
+      } else if (
+        throttled &&
+        thinkPausesUsed < 1 &&
+        charsLeft >= 4 &&
+        msLeft > thinkPauseMax + 1500 &&
+        Math.random() < thinkPauseChance
+      ) {
+        thinkPausesUsed++;
+        baseWait += randLocal(thinkPauseMin, thinkPauseMax);
+      }
+
       const t0 = Date.now();
-      await sleepLocal(targetWait);
+      await sleepLocal(baseWait);
       const actualWait = Date.now() - t0;
-      if (actualWait > Math.max(260, targetWait * 2.5)) {
+      if (actualWait > Math.max(300, baseWait * 2.5)) {
         throttled = true;
       }
     }
