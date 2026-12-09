@@ -520,32 +520,29 @@
       gap: 4px;
       font-size: 11.5px;
     }
-    .stealth-detail-box {
-      margin-top: 8px;
-      padding: 8px 10px;
-      background: #FFFFFF;
-      border: 1px solid #EAE4DA;
-      border-radius: 9px;
-      font-size: 11.5px;
-      line-height: 1.45;
-      color: #57524C;
-    }
-    .stealth-detail-title {
-      font-weight: 700;
-      color: #C2410C;
-      margin-bottom: 2px;
-    }
-    .stealth-detail-summary {
-      color: #4B4641;
-      margin-bottom: 5px;
-    }
-    .stealth-detail-list {
-      margin: 0;
-      padding-left: 15px;
+    .stealth-header-row {
       display: flex;
-      flex-direction: column;
-      gap: 2px;
-      color: #6B6661;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .stealth-header-row .field-title {
+      margin-bottom: 0;
+    }
+    .stealth-dashboard-link {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      color: #C2410C;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .stealth-dashboard-link:hover {
+      text-decoration: underline;
     }
     .mini-check {
       display: flex;
@@ -807,16 +804,14 @@
             <span>Chống bị quét (giả lập người dùng thật)</span>
           </label>
           <div id="popupStealthLevelWrap" class="mini-sub" style="display:block;">
-            <label class="field-title">Mức độ bảo vệ:</label>
+            <div class="stealth-header-row">
+              <label class="field-title">Mức độ bảo vệ:</label>
+              <button id="popupStealthDetailLink" type="button" class="stealth-dashboard-link" title="Mở Dashboard để xem chi tiết thông số từng mức">Chi tiết ở Dashboard ↗</button>
+            </div>
             <div class="mini-radio-grid stealth-radio-grid">
               <label><input type="radio" name="popupStealthLevel" value="light"> Nhẹ</label>
               <label><input type="radio" name="popupStealthLevel" value="balanced" checked> Cân bằng</label>
               <label><input type="radio" name="popupStealthLevel" value="strict"> An toàn cao</label>
-            </div>
-            <div id="popupStealthLevelDetail" class="stealth-detail-box" aria-live="polite">
-              <div id="popupStealthDetailTitle" class="stealth-detail-title"></div>
-              <div id="popupStealthDetailSummary" class="stealth-detail-summary"></div>
-              <ul id="popupStealthDetailList" class="stealth-detail-list"></ul>
             </div>
           </div>
         </div>

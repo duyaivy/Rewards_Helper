@@ -584,6 +584,11 @@ const App = {
         }
       }
       UI.populateSettings(settings);
+      if (window.location.hash === '#stealth' && UI.elements.stealthSettingsPanelDiv) {
+        requestAnimationFrame(() => {
+          UI.elements.stealthSettingsPanelDiv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      }
       this.loadTrendingPreview(false);
     } catch (error) {
       console.error('Failed to load settings:', error);

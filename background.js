@@ -2,6 +2,9 @@ const ALLOWED_DELAY_MODES = new Set(['immediate', 'fixed', 'random']);
 const ALLOWED_RUN_MODES = new Set(['auto_desktop', 'manual']);
 const ALLOWED_STEALTH_LEVELS = new Set(['light', 'balanced', 'strict']);
 const BING_HOME_URL = 'https://www.bing.com/';
+const BING_VISUAL_SEARCH_URL = 'https://www.bing.com/visualsearch';
+const BING_HP_IMAGE_ARCHIVE_URL = 'https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=vi-VN';
+const MAX_VISUAL_IMAGE_BYTES = 2 * 1024 * 1024;
 const STEALTH_PROFILES = {
   light: {
     typingMinMs: 25,
@@ -2781,6 +2784,128 @@ async function getNewsImageUrlForVisualSearch(settings) {
   return pool[randInt(0, pool.length - 1)];
 }
 
+function uint8ToBase64(bytes) {
+  const chunkSize = 8192;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode.apply(null, slice);
+  }
+  return btoa(binary);
+}
+
+async function fetchImageBytesAsBase64(imageUrl, signal) {
+  if (!imageUrl || (signal && signal.aborted)) return null;
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timeoutId = null;
+  const onOuterAbort = () => {
+    if (ctrl) ctrl.abort();
+  };
+  if (signal && ctrl) {
+    signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  if (ctrl) {
+    timeoutId = setTimeout(() => ctrl.abort(), 6000);
+  }
+  try {
+    const res = await fetch(imageUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    if (!res || !res.ok) return null;
+    const rawType = (res.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
+    if (!rawType.startsWith('image/')) return null;
+    const buf = await res.arrayBuffer();
+    if (!buf || buf.byteLength < 1024 || buf.byteLength > MAX_VISUAL_IMAGE_BYTES) return null;
+    const bytes = new Uint8Array(buf);
+    const ext = rawType.includes('png') ? 'png' : (rawType.includes('webp') ? 'webp' : 'jpg');
+    return {
+      imageBase64: uint8ToBase64(bytes),
+      mimeType: rawType,
+      fileName: `visual-search-${Date.now() % 100000}.${ext}`,
+    };
+  } catch (_err) {
+    return null;
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    if (signal && ctrl) signal.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+async function getBingWallpaperImageUrl(signal) {
+  if (signal && signal.aborted) return '';
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timeoutId = null;
+  const onOuterAbort = () => {
+    if (ctrl) ctrl.abort();
+  };
+  if (signal && ctrl) {
+    signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  if (ctrl) {
+    timeoutId = setTimeout(() => ctrl.abort(), 6000);
+  }
+  try {
+    const res = await fetch(BING_HP_IMAGE_ARCHIVE_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    if (!res || !res.ok) return '';
+    const data = await res.json();
+    const list = data && Array.isArray(data.images) ? data.images : [];
+    if (list.length === 0) return '';
+    const picked = list[randInt(0, list.length - 1)];
+    if (!picked || typeof picked !== 'object') return '';
+    const rawPath = typeof picked.urlbase === 'string' && picked.urlbase.startsWith('/')
+      ? `${picked.urlbase}_800x480.jpg`
+      : (typeof picked.url === 'string' && picked.url.startsWith('/') ? picked.url : '');
+    if (!rawPath) return '';
+    return sanitizeNewsImageUrl(`https://www.bing.com${rawPath}`);
+  } catch (_err) {
+    return '';
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    if (signal && ctrl) signal.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+async function prepareVisualSearchImagePayload(settings, signal) {
+  const rssImageUrl = await getNewsImageUrlForVisualSearch(settings);
+  if (signal && signal.aborted) return null;
+
+  let binary = rssImageUrl ? await fetchImageBytesAsBase64(rssImageUrl, signal) : null;
+  let bingImageUrl = '';
+
+  if (!binary && !(signal && signal.aborted)) {
+    bingImageUrl = await getBingWallpaperImageUrl(signal);
+    if (bingImageUrl) {
+      binary = await fetchImageBytesAsBase64(bingImageUrl, signal);
+    }
+  }
+
+  const imageUrl = rssImageUrl || bingImageUrl;
+  if (!imageUrl && !binary) return null;
+
+  let imageHost = 'bing.com';
+  if (imageUrl) {
+    try {
+      imageHost = new URL(imageUrl).hostname;
+    } catch (_e) {
+      // Ignore parse error
+    }
+  }
+
+  return {
+    imageUrl,
+    imageBase64: binary ? binary.imageBase64 : '',
+    mimeType: binary ? binary.mimeType : 'image/jpeg',
+    fileName: binary ? binary.fileName : 'visual-search.jpg',
+    imageHost,
+  };
+}
+
 /**
  * Fetches and sanitizes settings from chrome.storage.local with safe defaults.
  * @returns {Promise<object>} Sanitized settings object.
@@ -4323,70 +4448,522 @@ async function runActivityTasksOnTab({
 }
 
 /**
- * Performs a Bing Visual Search on the active single tab using a real HTTPS news image URL
- * extracted from the configured Vietnamese RSS news sources.
- * @param {object} params
- * @returns {Promise<{ completed: boolean, stopped: boolean }>}
+ * Self-contained page function injected into `https://www.bing.com/visualsearch` (or Bing Images)
+ * to trigger a real Bing Visual Search via file upload, URL paste, or sample image click.
+ * Zero outer-scope references allowed.
  */
-async function runVisualSearchOnTab({ tabId, settings, executedTopics, signal }) {
+async function triggerVisualSearchInPage(payload) {
+  const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
+  const randLocal = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  const collectRoots = () => {
+    const roots = [document];
+    try {
+      const all = document.querySelectorAll('*');
+      for (let i = 0; i < all.length && roots.length < 30; i++) {
+        if (all[i] && all[i].shadowRoot) {
+          roots.push(all[i].shadowRoot);
+        }
+      }
+    } catch (_e) {
+      // Ignore shadow root traversal errors
+    }
+    return roots;
+  };
+
+  const queryAllDeep = (selector) => {
+    const out = [];
+    const seen = new Set();
+    const roots = collectRoots();
+    for (let r = 0; r < roots.length; r++) {
+      let found = [];
+      try {
+        found = roots[r].querySelectorAll(selector);
+      } catch (_e) {
+        continue;
+      }
+      for (let i = 0; i < found.length; i++) {
+        const el = found[i];
+        if (el && !seen.has(el)) {
+          seen.add(el);
+          out.push(el);
+        }
+      }
+    }
+    return out;
+  };
+
+  const isVisible = (el) => {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 8 && rect.height > 8;
+  };
+
+  const findFileInput = () => {
+    const selectors = [
+      'input#sb_fileinput',
+      'input.sb_fileinput',
+      'input[type="file"][accept*="image" i]',
+      'input[type="file"]',
+    ];
+    for (let s = 0; s < selectors.length; s++) {
+      const list = queryAllDeep(selectors[s]);
+      for (let i = 0; i < list.length; i++) {
+        const el = list[i];
+        if (el && !el.disabled) return el;
+      }
+    }
+    return null;
+  };
+
+  const findPasteInput = () => {
+    const selectors = [
+      '#sb_pastepn',
+      'input#sb_sbiurl',
+      'input[name="imgurl"]',
+      'input[id*="paste" i]',
+      'input[placeholder*="URL" i]',
+      'input[placeholder*="dán" i]',
+      'input[aria-label*="URL" i]',
+      'input[aria-label*="paste" i]',
+      'input[aria-label*="dán" i]',
+    ];
+    for (let s = 0; s < selectors.length; s++) {
+      const list = queryAllDeep(selectors[s]);
+      for (let i = 0; i < list.length; i++) {
+        const el = list[i];
+        if (!el || el.disabled || el.readOnly) continue;
+        if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') continue;
+        if (el.type === 'file' || el.type === 'hidden') continue;
+        if (isVisible(el)) return el;
+      }
+    }
+    return null;
+  };
+
+  const clickElementLikeHuman = (el) => {
+    const rect = el.getBoundingClientRect();
+    const cx = Math.max(4, Math.round(rect.left + rect.width * (0.3 + Math.random() * 0.4)));
+    const cy = Math.max(4, Math.round(rect.top + rect.height * (0.3 + Math.random() * 0.4)));
+    const opts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, view: window };
+    try {
+      el.dispatchEvent(new PointerEvent('pointermove', opts));
+      el.dispatchEvent(new MouseEvent('mousemove', opts));
+      el.dispatchEvent(new PointerEvent('pointerdown', opts));
+      el.dispatchEvent(new MouseEvent('mousedown', opts));
+      el.dispatchEvent(new PointerEvent('pointerup', opts));
+      el.dispatchEvent(new MouseEvent('mouseup', opts));
+    } catch (_e) {
+      // Ignore synthetic pointer error
+    }
+    el.click();
+  };
+
+  const ensureVisualSearchPanelOpen = async () => {
+    if (findFileInput() || findPasteInput()) return;
+    const triggerSelectors = [
+      '#sb_sbi',
+      '#sbi_b',
+      '.sbi_b',
+      '.sbiicon',
+      '[id*="sbi" i][role="button"]',
+      'button[aria-label*="visual search" i]',
+      'button[aria-label*="hình ảnh" i]',
+      'button[aria-label*="search using an image" i]',
+      'div[aria-label*="search using an image" i]',
+      '#vsk_btn',
+      '.vs_icon',
+    ];
+    let clicked = false;
+    for (let s = 0; s < triggerSelectors.length && !clicked; s++) {
+      const list = queryAllDeep(triggerSelectors[s]);
+      for (let i = 0; i < list.length; i++) {
+        if (isVisible(list[i])) {
+          clickElementLikeHuman(list[i]);
+          clicked = true;
+          break;
+        }
+      }
+    }
+    if (!clicked) return;
+    const deadline = Date.now() + 2400;
+    while (Date.now() < deadline) {
+      await sleepLocal(200);
+      if (findFileInput() || findPasteInput()) break;
+    }
+  };
+
+  await ensureVisualSearchPanelOpen();
+
+  const mode = payload && payload.mode ? String(payload.mode) : 'file_upload';
+
+  if (mode === 'file_upload') {
+    if (!payload || !payload.imageBase64 || typeof DataTransfer !== 'function' || typeof File !== 'function') {
+      return { ok: false, reason: 'upload_unavailable' };
+    }
+    const fileInput = findFileInput();
+    if (!fileInput) {
+      return { ok: false, reason: 'no_file_input' };
+    }
+    try {
+      const binaryStr = atob(payload.imageBase64);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      const file = new File(
+        [bytes],
+        payload.fileName || 'visual-search.jpg',
+        { type: payload.mimeType || 'image/jpeg' }
+      );
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      fileInput.files = dt.files;
+      fileInput.dispatchEvent(new Event('input', { bubbles: true }));
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true, method: 'file_upload' };
+    } catch (_uploadErr) {
+      return { ok: false, reason: 'upload_failed' };
+    }
+  }
+
+  if (mode === 'url_paste') {
+    if (!payload || !payload.imageUrl) {
+      return { ok: false, reason: 'no_image_url' };
+    }
+    const pasteInput = findPasteInput();
+    if (!pasteInput) {
+      return { ok: false, reason: 'no_paste_input' };
+    }
+    clickElementLikeHuman(pasteInput);
+    try {
+      pasteInput.focus();
+    } catch (_e) {
+      // Ignore focus error
+    }
+    await sleepLocal(randLocal(150, 320));
+
+    const proto = pasteInput.tagName === 'TEXTAREA'
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype;
+    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (nativeSetter) {
+      nativeSetter.call(pasteInput, payload.imageUrl);
+    } else {
+      pasteInput.value = payload.imageUrl;
+    }
+
+    try {
+      pasteInput.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: payload.imageUrl })
+      );
+    } catch (_e) {
+      pasteInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    pasteInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await sleepLocal(randLocal(350, 620));
+
+    const enterOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+    pasteInput.dispatchEvent(new KeyboardEvent('keydown', enterOpts));
+    pasteInput.dispatchEvent(new KeyboardEvent('keypress', enterOpts));
+    pasteInput.dispatchEvent(new KeyboardEvent('keyup', enterOpts));
+
+    const container = pasteInput.closest('form') || pasteInput.parentElement;
+    const goBtn =
+      (container && container.querySelector('#sb_paste_go, #sb_sbi_go, button[type="submit"], input[type="submit"], [aria-label*="search" i], [aria-label*="tìm" i]')) ||
+      document.querySelector('#sb_paste_go, #sb_sbi_go');
+    if (goBtn && isVisible(goBtn)) {
+      clickElementLikeHuman(goBtn);
+    } else if (pasteInput.form) {
+      try {
+        if (typeof pasteInput.form.requestSubmit === 'function') {
+          pasteInput.form.requestSubmit();
+        } else {
+          pasteInput.form.submit();
+        }
+      } catch (_e) {
+        // Ignore form submit error
+      }
+    }
+
+    return { ok: true, method: 'url_paste' };
+  }
+
+  if (mode === 'sample_click') {
+    const sampleSelectors = [
+      '#sbi_samples img',
+      '.sbi_sample',
+      '.vs_sample',
+      '[data-tag*="Sample" i]',
+      '[class*="sample" i] img',
+      'main button img',
+      'main a img[src*="th?id="]',
+    ];
+    const candidates = [];
+    const seen = new Set();
+    for (let s = 0; s < sampleSelectors.length; s++) {
+      const list = queryAllDeep(sampleSelectors[s]);
+      for (let i = 0; i < list.length; i++) {
+        const el = list[i];
+        if (!el || seen.has(el)) continue;
+        if (el.closest('.b_ad, .b_adTop, .b_adBottom, [data-ad]')) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 48 || rect.height < 48) continue;
+        const clickable = el.closest('button, a, [role="button"]') || el;
+        if (clickable.tagName === 'A') {
+          const href = (clickable.getAttribute('href') || '').toLowerCase();
+          if (/login|account\.microsoft|rewards\.bing/.test(href)) continue;
+        }
+        seen.add(el);
+        candidates.push(clickable);
+        if (candidates.length >= 10) break;
+      }
+      if (candidates.length >= 10) break;
+    }
+
+    if (candidates.length === 0) {
+      return { ok: false, reason: 'no_samples' };
+    }
+
+    const chosen = candidates[randLocal(0, candidates.length - 1)];
+    try {
+      chosen.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (_e) {
+      // Ignore scrollIntoView error
+    }
+    await sleepLocal(randLocal(220, 420));
+    if (chosen.tagName === 'A') {
+      chosen.setAttribute('target', '_self');
+    }
+    clickElementLikeHuman(chosen);
+    return { ok: true, method: 'sample_click' };
+  }
+
+  return { ok: false, reason: 'unknown_mode' };
+}
+
+/**
+ * Self-contained page function injected into Bing Visual Search results page
+ * to scroll and interact with a safe related visual result or tab.
+ * Zero outer-scope references allowed.
+ */
+async function engageVisualSearchResultsInPage() {
+  const sleepLocal = (ms) => new Promise((r) => setTimeout(r, ms));
+  const randLocal = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  const bursts = randLocal(1, 2);
+  for (let b = 0; b < bursts; b++) {
+    const dy = randLocal(160, 340);
+    try {
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, deltaMode: 0, bubbles: true, cancelable: true }));
+    } catch (_e) {
+      // Ignore WheelEvent error
+    }
+    window.scrollBy(0, dy);
+    await sleepLocal(randLocal(400, 850));
+  }
+
+  const downloadRe = /\.(?:pdf|zip|rar|7z|exe|dmg|msi|apk|docx?|xlsx?|pptx?)($|\?)/i;
+  const blockedHosts = new Set([
+    'login.live.com',
+    'login.microsoftonline.com',
+    'account.microsoft.com',
+    'rewards.bing.com',
+  ]);
+
+  const rawTargets = Array.from(
+    document.querySelectorAll('.vs_tab, [role="tab"], .richImgLnk, .imgpt a[href], .vsk_card a[href]')
+  );
+  const safeTargets = [];
+  for (let i = 0; i < rawTargets.length; i++) {
+    const el = rawTargets[i];
+    if (!el || el.closest('.b_ad, .b_adTop, .b_adBottom, [data-ad]')) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 12 || rect.height < 10) continue;
+    if (el.tagName === 'A') {
+      const rawHref = (el.getAttribute('href') || '').trim();
+      if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|mailto|tel):/i.test(rawHref)) continue;
+      try {
+        const parsed = new URL(el.href);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+        if (blockedHosts.has(parsed.hostname.toLowerCase())) continue;
+        if (downloadRe.test(parsed.pathname + parsed.search)) continue;
+      } catch (_e) {
+        continue;
+      }
+    }
+    safeTargets.push(el);
+    if (safeTargets.length >= 6) break;
+  }
+
+  if (safeTargets.length > 0) {
+    const picked = safeTargets[randLocal(0, safeTargets.length - 1)];
+    if (picked.tagName === 'A') {
+      picked.setAttribute('target', '_self');
+    }
+    const r = picked.getBoundingClientRect();
+    const opts = {
+      bubbles: true,
+      cancelable: true,
+      clientX: Math.round(r.left + r.width * 0.5),
+      clientY: Math.round(r.top + r.height * 0.5),
+      view: window,
+    };
+    try {
+      picked.dispatchEvent(new PointerEvent('pointermove', opts));
+      picked.dispatchEvent(new MouseEvent('mousemove', opts));
+      picked.dispatchEvent(new PointerEvent('pointerdown', opts));
+      picked.dispatchEvent(new MouseEvent('mousedown', opts));
+      picked.dispatchEvent(new PointerEvent('pointerup', opts));
+      picked.dispatchEvent(new MouseEvent('mouseup', opts));
+    } catch (_e) {
+      // Ignore synthetic click events error
+    }
+    picked.click();
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Performs a real Bing Visual Search on the active single tab by opening Bing Visual Search,
+ * uploading/pasting a real image via DOM controls (with sample-click and URL fallbacks),
+ * and engaging briefly with the results page.
+ * @param {object} params
+ * @returns {Promise<{ completed: boolean, method?: string, stopped: boolean }>}
+ */
+async function runVisualSearchOnTab({ tabId, settings, executedTopics, signal, destinationUrl = '' }) {
   if (stopRequested || tabClosedMidSession) {
     return { completed: false, stopped: true };
   }
 
-  const imageUrl = await getNewsImageUrlForVisualSearch(settings);
-  if (!imageUrl) {
-    console.warn('[Rewards Helper] Visual Search skipped: no RSS news image URL available.');
+  const payload = await prepareVisualSearchImagePayload(settings, signal);
+  if (!payload) {
+    console.warn('[Rewards Helper] Visual Search skipped: no image payload available.');
     return { completed: false, stopped: stopRequested || tabClosedMidSession };
-  }
-
-  const targetUrl = buildBingVisualSearchUrl(imageUrl);
-  if (!targetUrl) {
-    return { completed: false, stopped: stopRequested || tabClosedMidSession };
-  }
-
-  let imageHost = 'news';
-  try {
-    imageHost = new URL(imageUrl).hostname;
-  } catch (_e) {
-    // Ignore parse error
   }
 
   sessionPhase = 'visual_search';
-  sessionPhaseLabel = `Visual Search (${imageHost})`;
+  sessionPhaseLabel = `Visual Search (${payload.imageHost})`;
   totalTabs = Math.max(totalTabs, executedTopics.length + 1);
   await chrome.action.setBadgeText({ text: 'VS' }).catch(() => {});
   await persistSessionState();
   sendStatus();
 
-  const loadWaiter = createTabLoadWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+  const entryUrl = isBingHostUrl(destinationUrl) ? destinationUrl : BING_VISUAL_SEARCH_URL;
+  const entryWaiter = createTabLoadWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
   try {
-    await chrome.tabs.update(tabId, { url: targetUrl });
+    await chrome.tabs.update(tabId, { url: entryUrl });
+    await entryWaiter.promise;
   } catch (error) {
-    loadWaiter.cancel();
-    console.warn('Failed to navigate Visual Search (tab may have been closed):', error);
+    console.warn('Failed to open Bing Visual Search page (tab may have been closed):', error);
     tabClosedMidSession = true;
     activeTabId = null;
     return { completed: false, stopped: true };
+  } finally {
+    entryWaiter.cancel();
   }
 
-  await loadWaiter.promise;
+  if (stopRequested || tabClosedMidSession) {
+    return { completed: false, stopped: true };
+  }
+
+  await abortableSleep(randInt(850, 1450), signal);
+  if (stopRequested || tabClosedMidSession) {
+    return { completed: false, stopped: true };
+  }
+
+  let usedMethod = '';
+  const strategies = [];
+  if (payload.imageBase64) {
+    strategies.push({ mode: 'file_upload', waitMs: 4500 });
+  }
+  if (payload.imageUrl) {
+    strategies.push({ mode: 'url_paste', waitMs: 4000 });
+  }
+  strategies.push({ mode: 'sample_click', waitMs: 4000 });
+
+  for (const strat of strategies) {
+    if (usedMethod || stopRequested || tabClosedMidSession) break;
+    const navWaiter = createNavigationWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+    try {
+      const execResults = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: triggerVisualSearchInPage,
+        args: [{ ...payload, mode: strat.mode }],
+      });
+      const res = execResults && execResults[0] ? execResults[0].result : null;
+      if (res && res.ok && !stopRequested && !tabClosedMidSession) {
+        const started = await navWaiter.waitForStart(strat.waitMs);
+        if (started) {
+          await navWaiter.promise;
+          usedMethod = strat.mode;
+        }
+      }
+    } catch (vsErr) {
+      console.warn(`[Rewards Helper] Visual Search strategy ${strat.mode} failed:`, vsErr);
+    } finally {
+      navWaiter.cancel();
+    }
+  }
+
+  if (!usedMethod && payload.imageUrl && !stopRequested && !tabClosedMidSession) {
+    const fallbackUrl = buildBingVisualSearchUrl(payload.imageUrl);
+    if (fallbackUrl) {
+      const fbWaiter = createTabLoadWaiter(tabId, IMMEDIATE_LOAD_TIMEOUT_MS, signal);
+      try {
+        await chrome.tabs.update(tabId, { url: fallbackUrl });
+        await fbWaiter.promise;
+        usedMethod = 'url_fallback';
+      } catch (error) {
+        console.warn('Failed to navigate Visual Search fallback (tab may have been closed):', error);
+        tabClosedMidSession = true;
+        activeTabId = null;
+        return { completed: false, stopped: true };
+      } finally {
+        fbWaiter.cancel();
+      }
+    }
+  }
+
+  if (stopRequested || tabClosedMidSession) {
+    return { completed: false, stopped: true };
+  }
+
+  if (!usedMethod) {
+    return { completed: false, stopped: false };
+  }
+
+  sessionPhaseLabel = `Visual Search (${payload.imageHost}) · Đang xem kết quả...`;
+  sendStatus();
+
+  await abortableSleep(randInt(1400, 2600), signal);
+  if (stopRequested || tabClosedMidSession) {
+    return { completed: false, stopped: true };
+  }
+
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: engageVisualSearchResultsInPage,
+    });
+  } catch (_engageErr) {
+    // Ignore non-critical engagement error
+  }
+
+  await abortableSleep(randInt(2500, 4200), signal);
   if (stopRequested || tabClosedMidSession) {
     return { completed: false, stopped: true };
   }
 
   openedTabs++;
-  executedTopics.push(`[Visual] ${imageHost}`);
+  executedTopics.push(`[Visual] ${payload.imageHost}`);
   await persistSessionState();
   sendStatus();
 
-  const settleMs = settings.delayMode === 'immediate'
-    ? DAILY_TASK_SETTLE_MS
-    : settings.delayMode === 'fixed'
-      ? Math.max(2000, settings.fixedDelaySeconds * 1000)
-      : randInt(RANDOM_DELAY_MIN_MS, RANDOM_DELAY_MAX_MS);
-  await abortableSleep(settleMs, signal);
-
-  return { completed: true, stopped: stopRequested || tabClosedMidSession };
+  console.log(`[Rewards Helper] Visual Search completed via ${usedMethod}`);
+  return { completed: true, method: usedMethod, stopped: stopRequested || tabClosedMidSession };
 }
 
 /**
@@ -4586,6 +5163,7 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
           settings,
           executedTopics,
           signal,
+          destinationUrl: rewards.visualSearch.destinationUrl || '',
         });
         if (vsRes.completed) ranPriorityTasks = true;
         if (vsRes.stopped || stopRequested || tabClosedMidSession) {
@@ -4834,6 +5412,7 @@ async function runManualWithDailySetFirst(selectedTopics, settings, executedTopi
           settings,
           executedTopics,
           signal,
+          destinationUrl: rewards.visualSearch.destinationUrl || '',
         });
         if (vsRes.stopped || stopRequested || tabClosedMidSession) return;
       }
