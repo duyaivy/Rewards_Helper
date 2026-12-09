@@ -123,7 +123,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const saveTopicsBtn = document.getElementById('popupSaveTopicsBtn');
   const loadMockBtn = document.getElementById('popupLoadMockBtn');
 
+  const LIVE_REWARDS_POLL_MS = 10000;
   let noticeTimer = null;
+  let lastIsRunning = false;
+  let liveRewardsPollId = null;
+  let liveRewardsInFlight = false;
 
   function showNotice(message, type = 'info', duration = 3500) {
     if (!popupNotice) return;
@@ -453,12 +457,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function requestRewardsStatus(live = false) {
+  function requestRewardsStatus(live = false, manual = false) {
     if (refreshRewardsBtn) refreshRewardsBtn.disabled = true;
     if (live && rewardsInfo) {
       rewardsInfo.textContent = 'Đang kiểm tra trực tiếp từ rewards.bing.com/earn...';
     }
-    chrome.runtime.sendMessage({ action: 'getRewardsStatus', live }, (response) => {
+    chrome.runtime.sendMessage({ action: 'getRewardsStatus', live, manual }, (response) => {
       if (refreshRewardsBtn) refreshRewardsBtn.disabled = false;
       if (chrome.runtime.lastError) {
         renderRewardsStatus({ ok: false, reason: 'network_error', error: 'Không thể kết nối background.' });
@@ -466,6 +470,31 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       renderRewardsStatus(response);
     });
+  }
+
+  function requestLiveRewardsSilent() {
+    if (liveRewardsInFlight) return;
+    liveRewardsInFlight = true;
+    chrome.runtime.sendMessage({ action: 'getRewardsStatus', live: true, silent: true }, (response) => {
+      liveRewardsInFlight = false;
+      if (chrome.runtime.lastError) return;
+      if (response && response.ok) {
+        renderRewardsStatus(response);
+      }
+    });
+  }
+
+  function startLiveRewardsPolling() {
+    if (liveRewardsPollId !== null) return;
+    requestLiveRewardsSilent();
+    liveRewardsPollId = setInterval(requestLiveRewardsSilent, LIVE_REWARDS_POLL_MS);
+  }
+
+  function stopLiveRewardsPolling() {
+    if (liveRewardsPollId !== null) {
+      clearInterval(liveRewardsPollId);
+      liveRewardsPollId = null;
+    }
   }
 
   async function loadAllSettings() {
@@ -605,6 +634,7 @@ document.addEventListener('DOMContentLoaded', () => {
           dailySetInfo.textContent = 'Đang kiểm tra 3 nhiệm vụ Daily Set...';
         }
       }
+      startLiveRewardsPolling();
     } else {
       statusDisplay.textContent = 'Sẵn sàng';
       statusDisplay.classList.remove('running');
@@ -613,7 +643,12 @@ document.addEventListener('DOMContentLoaded', () => {
       progressWrap.style.display = 'none';
       progressBar.style.width = '0%';
       progressText.textContent = '0/0';
+      stopLiveRewardsPolling();
+      if (lastIsRunning) {
+        requestRewardsStatus(false);
+      }
     }
+    lastIsRunning = Boolean(status.isRunning);
   };
 
   function requestStatus() {
@@ -635,7 +670,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const pollInterval = 1000;
   const pollId = setInterval(requestStatus, pollInterval);
-  window.addEventListener('pagehide', () => clearInterval(pollId));
+  window.addEventListener('pagehide', () => {
+    clearInterval(pollId);
+    stopLiveRewardsPolling();
+  });
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === 'status') {
@@ -665,7 +703,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (refreshRewardsBtn) {
     refreshRewardsBtn.addEventListener('click', () => {
       clearNotice();
-      requestRewardsStatus(true);
+      requestRewardsStatus(true, true);
     });
   }
 

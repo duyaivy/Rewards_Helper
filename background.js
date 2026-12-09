@@ -196,6 +196,9 @@ let activeAbortController = null;
 let reconcilePromise = null;
 let cachedReportActivityAction = { dplId: '', actionId: '' };
 let lastEarnHtmlMeta = { dplId: '', scriptUrls: [] };
+const LIVE_REFRESH_MIN_INTERVAL_MS = 5000;
+let liveRefreshPromise = null;
+let lastLiveRefreshAt = 0;
 
 function isEdgeBrowser() {
   return (
@@ -2396,6 +2399,74 @@ async function checkRewardsDesktopInBackgroundTab() {
       await chrome.tabs.remove(tempTab.id).catch(() => {});
     }
   }
+}
+
+/**
+ * Fetch-only, throttled live Rewards refresh safe to call while a search session is running
+ * (never opens tabs). Prefers lightweight `/api/getuserinfo?type=1` JSON and preserves
+ * cached sections (e.g. `visualSearch`) not returned by that endpoint, falling back to
+ * `fetchRewardsStatusDirectly()` and finally today's cache on transient network errors.
+ * @param {{ force?: boolean }} [opts]
+ * @returns {Promise<object>}
+ */
+function refreshRewardsStatusSilently({ force = false } = {}) {
+  if (liveRefreshPromise) {
+    return liveRefreshPromise;
+  }
+  if (!force && Date.now() - lastLiveRefreshAt < LIVE_REFRESH_MIN_INTERVAL_MS) {
+    return getCachedRewardsStatusToday();
+  }
+
+  liveRefreshPromise = (async () => {
+    const cached = await getCachedRewardsStatusToday();
+
+    const sup = await fetchRewardsApiSupplemental();
+    if (sup && sup.desktop && sup.desktop.pointProgressMax > 0) {
+      const hasSupDaily = Boolean(
+        sup.dailySet &&
+        (sup.dailySet.total > 0 || (Array.isArray(sup.dailySet.items) && sup.dailySet.items.length > 0))
+      );
+      const hasSupKeep = Boolean(sup.keepEarning && sup.keepEarning.total > 0);
+      const dailySet = hasSupDaily
+        ? sup.dailySet
+        : (cached && cached.ok ? cached.dailySet : null);
+      const keepEarning = hasSupKeep
+        ? sup.keepEarning
+        : (cached && cached.ok ? cached.keepEarning : null);
+      const visualSearch = cached && cached.ok ? cached.visualSearch : null;
+      const pointsPerSearch = cached && cached.ok && cached.pointsPerSearch
+        ? cached.pointsPerSearch
+        : undefined;
+
+      const normalized = buildRewardsStatus(
+        sup.desktop.pointProgress,
+        sup.desktop.pointProgressMax,
+        {
+          pointsPerSearch,
+          availablePoints: sup.availablePoints,
+          dailySet,
+          keepEarning,
+          visualSearch,
+          diag: { source: 'live_api_poll' },
+        }
+      );
+      lastLiveRefreshAt = Date.now();
+      await saveLastRewardsStatus(normalized);
+      return normalized;
+    }
+
+    const direct = await fetchRewardsStatusDirectly();
+    if (direct && direct.ok) {
+      lastLiveRefreshAt = Date.now();
+      return direct;
+    }
+
+    return cached;
+  })().finally(() => {
+    liveRefreshPromise = null;
+  });
+
+  return liveRefreshPromise;
 }
 
 /**
@@ -5639,9 +5710,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'getRewardsStatus') {
     if (request.live === true) {
       if (isRunning) {
-        getCachedRewardsStatusToday()
+        refreshRewardsStatusSilently({ force: Boolean(request.manual) })
           .then((result) => sendResponse(result))
-          .catch(() => sendResponse({ ok: false, reason: 'not_checked', error: 'Phiên đang chạy.' }));
+          .catch(() => getCachedRewardsStatusToday()
+            .then((cached) => sendResponse(cached))
+            .catch(() => sendResponse({ ok: false, reason: 'not_checked', error: 'Phiên đang chạy.' })));
       } else {
         checkRewardsDesktopInBackgroundTab()
           .then((result) => sendResponse(result))
