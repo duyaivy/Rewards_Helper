@@ -1662,12 +1662,12 @@ async function extractRewardsFromEarnPage() {
       const apiRes = await fetch('/api/getuserinfo?type=1', {
         method: 'GET',
         credentials: 'same-origin',
-        redirect: 'follow',
+        redirect: 'manual',
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
         signal: ctrl ? ctrl.signal : undefined,
       });
       const ctype = (apiRes.headers.get('content-type') || '').toLowerCase();
-      if (apiRes.ok && ctype.includes('json')) {
+      if (apiRes.type !== 'opaqueredirect' && apiRes.ok && ctype.includes('json')) {
         const json = await apiRes.json();
         const uStatus = (json && json.dashboard && json.dashboard.userStatus) || (json && json.userStatus);
         const pc = uStatus && uStatus.counters && uStatus.counters.pcSearch;
@@ -2105,12 +2105,12 @@ async function fetchRewardsApiSupplemental(signal) {
     const res = await fetch('https://rewards.bing.com/api/getuserinfo?type=1', {
       method: 'GET',
       credentials: 'include',
-      redirect: 'follow',
+      redirect: 'manual',
       cache: 'no-store',
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
       signal: ctrl.signal,
     });
-    if (!res.ok) return null;
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || !res.ok) return null;
     const text = await res.text();
     const json = JSON.parse(text);
     const dashboard = json && json.dashboard;
@@ -2168,10 +2168,18 @@ async function fetchRewardsStatusDirectly(signal) {
     const res = await fetch(REWARDS_EARN_URL, {
       method: 'GET',
       credentials: 'include',
-      redirect: 'follow',
+      redirect: 'manual',
       cache: 'no-store',
       signal: ctrl.signal,
     });
+
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+      return {
+        ok: false,
+        reason: 'not_logged_in',
+        error: 'Chưa đăng nhập Microsoft Rewards.',
+      };
+    }
 
     let finalHost = '';
     try {
@@ -2942,11 +2950,31 @@ async function getBingWallpaperImageUrl(signal) {
   }
 }
 
+function isWhitelistedFetchHost(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'www.bing.com' ||
+      host === 'bing.com' ||
+      host === 'vnexpress.net' ||
+      host === 'tuoitre.vn' ||
+      host === 'dantri.com.vn'
+    );
+  } catch (_e) {
+    return false;
+  }
+}
+
 async function prepareVisualSearchImagePayload(settings, signal) {
   const rssImageUrl = await getNewsImageUrlForVisualSearch(settings);
   if (signal && signal.aborted) return null;
 
-  let binary = rssImageUrl ? await fetchImageBytesAsBase64(rssImageUrl, signal) : null;
+  let binary = rssImageUrl && isWhitelistedFetchHost(rssImageUrl)
+    ? await fetchImageBytesAsBase64(rssImageUrl, signal)
+    : null;
   let bingImageUrl = '';
 
   if (!binary && !(signal && signal.aborted)) {
@@ -4231,11 +4259,11 @@ async function discoverReportActivityActionId(signal) {
       const res = await fetch(REWARDS_EARN_URL, {
         method: 'GET',
         credentials: 'include',
-        redirect: 'follow',
+        redirect: 'manual',
         cache: 'no-store',
         signal,
       });
-      if (!res.ok) return '';
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || !res.ok) return '';
       const html = await res.text();
       lastEarnHtmlMeta = extractEarnHtmlMeta(html);
     }
