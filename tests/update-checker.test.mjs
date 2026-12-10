@@ -303,6 +303,7 @@ test('background.js handles remote fetch errors gracefully without throwing', as
 test('popup and options HTML contain all DOM IDs referenced by update UI code', () => {
   const popupHtml = fs.readFileSync(path.join(ROOT_DIR, 'popup.html'), 'utf8');
   for (const id of [
+    'headerVersion',
     'updateBanner',
     'updateBannerTitle',
     'updateBannerSub',
@@ -474,7 +475,7 @@ function createDomStub(ids) {
 
 test('popup.js renders update banner, handles download/detail/dismiss, and respects critical flag', async () => {
   const dom = createDomStub([
-    'startBtn', 'stopBtn', 'optionsBtn', 'statusDisplay', 'modeHintText',
+    'startBtn', 'stopBtn', 'optionsBtn', 'headerVersion', 'statusDisplay', 'modeHintText',
     'progressWrap', 'progressBar', 'progressText', 'rewardsScore', 'rewardsRemainBadge',
     'rewardsInfo', 'rewardsProgressWrap', 'rewardsProgressBar', 'refreshRewardsBtn',
     'openRewardsBtn', 'dailySetBadge', 'dailySetInfo', 'dailySetList',
@@ -526,6 +527,7 @@ test('popup.js renders update banner, handles download/detail/dismiss, and respe
       },
       runtime: {
         lastError: null,
+        getManifest: () => ({ version: '1.4.2' }),
         getURL: (p) => `chrome-extension://id/${p}`,
         onMessage: { addListener() {} },
         openOptionsPage() {},
@@ -543,6 +545,7 @@ test('popup.js renders update banner, handles download/detail/dismiss, and respe
   await new Promise((r) => setTimeout(r, 20));
 
   const banner = dom.elements.get('updateBanner');
+  assert.equal(dom.elements.get('headerVersion').textContent, 'by duyaivy · v1.4.2');
   assert.equal(banner.style.display, 'flex');
   assert.equal(dom.elements.get('updateBannerTitle').textContent, 'Có bản mới v1.4.2');
   assert.equal(dom.elements.get('updateBannerSub').textContent, 'Fix quan trọng <script>alert(1)</script>');

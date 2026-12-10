@@ -1,11 +1,11 @@
 {
-  "version": "1.4.1",
-  "downloadUrl": "https://github.com/duyaivy/Rewards_Helper/releases/download/v1.4.1/Rewards_Helper-v1.4.1.zip",
-  "releaseUrl": "https://github.com/duyaivy/Rewards_Helper/releases/tag/v1.4.1",
+  "version": "1.4.2",
+  "downloadUrl": "https://github.com/duyaivy/Rewards_Helper/releases/download/v1.4.2/Rewards_Helper-v1.4.2.zip",
+  "releaseUrl": "https://github.com/duyaivy/Rewards_Helper/releases/tag/v1.4.2",
   "publishedAt": "2026-12-10",
   "critical": false,
   "notes": [
-    "Chế độ chống bị quét (Mô phỏng người dùng thật) với 3 mức bảo vệ",
-    "Cải thiện Visual Search và làm mới điểm live khi đang chạy"
+    "Hiển thị số phiên bản hiện tại ngay trên đầu Popup (by duyaivy · v1.4.2)",
+    "Sửa lỗi kiểm thử tự động trong luồng phát hành GitHub Release"
   ]
 }

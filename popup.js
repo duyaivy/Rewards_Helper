@@ -66,6 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const startBtn = document.getElementById('startBtn');
   const stopBtn = document.getElementById('stopBtn');
   const optionsBtn = document.getElementById('optionsBtn');
+  const headerVersion = document.getElementById('headerVersion');
   const statusDisplay = document.getElementById('statusDisplay');
   const modeHintText = document.getElementById('modeHintText');
   const progressWrap = document.getElementById('progressWrap');
@@ -701,6 +702,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Initialize
+  if (headerVersion && chrome.runtime && typeof chrome.runtime.getManifest === 'function') {
+    const manifestVersion = chrome.runtime.getManifest()?.version;
+    if (manifestVersion) {
+      headerVersion.textContent = `by duyaivy · v${manifestVersion}`;
+    }
+  }
   if (IS_EDGE && popupEdgeSettingsHint) {
     popupEdgeSettingsHint.style.display = 'block';
   }
