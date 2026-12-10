@@ -18,29 +18,34 @@ Tài liệu này viết gọn, dễ hiểu, **không cần biết kỹ thuật h
 ## 🛠️ Phần 1: Cài đặt trong 4 bước (chỉ làm 1 lần)
 
 ### Bước 1: Tải tiện ích về máy
+
 1. Vào trang GitHub của **Rewards Helper**.
 2. Bấm vào nút màu xanh **`Code`** → chọn **`Download ZIP`**.
 
 ### Bước 2: Giải nén file vừa tải
+
 1. Tìm file `.zip` vừa tải về (thường nằm trong thư mục `Downloads` / `Tải xuống`).
 2. Giải nén ra một thư mục cố định và dễ nhớ (ví dụ đặt trong `Documents/Rewards_Helper`).
    - ⚠️ **Quan trọng:** **Đừng xóa hoặc di chuyển thư mục này sau khi cài**, vì trình duyệt cần dùng nó để chạy tiện ích.
 
 ### Bước 3: Thêm tiện ích vào trình duyệt
 
-#### Nếu bạn dùng Google Chrome *(khuyên dùng)*
+#### Nếu bạn dùng Google Chrome _(khuyên dùng)_
+
 1. Mở Chrome, gõ **`chrome://extensions`** vào thanh địa chỉ rồi bấm **Enter**.
-2. Ở góc trên bên phải, bật công tắc **Chế độ dành cho nhà phát triển** *(Developer mode)*.
-3. Ở góc trên bên trái, bấm nút **Tải tiện ích đã giải nén** *(Load unpacked)*.
-4. Chọn thư mục **`Rewards_Helper`** bạn vừa giải nén → bấm **Chọn** *(Select)*.
+2. Ở góc trên bên phải, bật công tắc **Chế độ dành cho nhà phát triển** _(Developer mode)_.
+3. Ở góc trên bên trái, bấm nút **Tải tiện ích đã giải nén** _(Load unpacked)_.
+4. Chọn thư mục **`Rewards_Helper`** bạn vừa giải nén → bấm **Chọn** _(Select)_.
 
 #### Nếu bạn dùng Microsoft Edge
+
 1. Mở Edge, gõ **`edge://extensions`** vào thanh địa chỉ rồi bấm **Enter**.
-2. Ở cột bên trái, bật công tắc **Chế độ nhà phát triển** *(Developer mode)*.
-3. Bấm nút **Tải gói đã giải nén** *(Load unpacked)*.
-4. Chọn thư mục **`Rewards_Helper`** bạn vừa giải nén → bấm **Chọn** *(Select)*.
+2. Ở cột bên trái, bật công tắc **Chế độ nhà phát triển** _(Developer mode)_.
+3. Bấm nút **Tải gói đã giải nén** _(Load unpacked)_.
+4. Chọn thư mục **`Rewards_Helper`** bạn vừa giải nén → bấm **Chọn** _(Select)_.
 
 ### Bước 4: Ghim biểu tượng lên góc trình duyệt
+
 1. Bấm vào biểu tượng **mảnh ghép 🧩** ở góc trên bên phải trình duyệt.
 2. Tìm **Rewards Helper** (hình huy chương vàng) rồi bấm biểu tượng **ghim 📌** để hiện sẵn trên thanh công cụ cho tiện bấm mỗi ngày.
 
@@ -59,8 +64,8 @@ Tài liệu này viết gọn, dễ hiểu, **không cần biết kỹ thuật h
 
 ## 🧩 Phần 3: Hiểu nhanh 3 tab trên màn hình
 
-| Điều khiển | Tùy chọn | Tin hot & Chủ đề |
-| :---: | :---: | :---: |
+|                                    Điều khiển                                     |                                     Tùy chọn                                     |                                    Tin hot & Chủ đề                                     |
+| :-------------------------------------------------------------------------------: | :------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------: |
 | <img src="docs/screenshots/popup-control.png" alt="Tab Điều khiển" width="260" /> | <img src="docs/screenshots/popup-settings.png" alt="Tab Tùy chọn" width="260" /> | <img src="docs/screenshots/popup-topics.png" alt="Tab Tin hot và Chủ đề" width="260" /> |
 
 - **Tab `Điều khiển`:** Xem nhanh điểm **Desktop Bing search**, 3 nhiệm vụ **Daily Set Streak**, **Keep earning**, **Visual Search** và bấm **Bắt đầu**.
@@ -97,4 +102,4 @@ Tài liệu này viết gọn, dễ hiểu, **không cần biết kỹ thuật h
 
 ---
 
-<p align="center">Rewards Helper ©2026 · by duyaivy · Phiên bản 1.4.0</p>
+<p align="center">Rewards Helper ©2026 · by duyaivy · Phiên bản 1.4.1</p>

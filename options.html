@@ -1,937 +1,1336 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
-<head>
-  <meta charset="UTF-8">
-  <title>Dashboard · Rewards Helper · by duyaivy</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: #FAF7F2;
-      color: #1A1A1A;
-      margin: 0;
-      display: flex;
-      height: 100vh;
-      overflow: hidden;
-    }
-    .sidebar {
-      width: 256px;
-      flex-shrink: 0;
-      background-color: #F3EFE7;
-      color: #1A1A1A;
-      padding: 24px 16px 18px;
-      border-right: 1px solid #E8E2D7;
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      padding: 4px 8px 14px;
-      border-bottom: 1px solid #E5DFD5;
-    }
-    .brand-icon {
-      width: 38px;
-      height: 38px;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #FFFFFF;
-      border: 1px solid #E5DFD5;
-      border-radius: 11px;
-    }
-    .brand-text {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      min-width: 0;
-    }
-    .brand-text h2 {
-      margin: 0;
-      font-size: 16.5px;
-      font-weight: 700;
-      letter-spacing: -0.2px;
-      color: #1A1A1A;
-      line-height: 1.2;
-    }
-    .author-pill {
-      display: inline-block;
-      width: fit-content;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      color: #C2410C;
-      background: #FFF7ED;
-      border: 1px solid #FED7AA;
-    }
-    #sidebar-nav ul {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    #sidebar-nav li a {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 11px 14px;
-      text-decoration: none;
-      color: #57524C;
-      border-radius: 12px;
-      font-weight: 500;
-      font-size: 14px;
-      transition: background-color 0.15s ease, color 0.15s ease;
-    }
-    #sidebar-nav li a svg {
-      width: 18px;
-      height: 18px;
-      flex-shrink: 0;
-      pointer-events: none;
-      opacity: 0.85;
-    }
-    #sidebar-nav li a span {
-      pointer-events: none;
-    }
-    #sidebar-nav li a:hover {
-      background-color: #EAE4DA;
-      color: #1A1A1A;
-    }
-    #sidebar-nav li a.active {
-      background-color: #1A1A1A;
-      color: #FFFFFF;
-      font-weight: 600;
-      box-shadow: 0 3px 10px rgba(26, 26, 26, 0.14);
-    }
-    #sidebar-nav li a.active svg {
-      opacity: 1;
-    }
-    .signature {
-      margin-top: auto;
-      padding-top: 14px;
-      border-top: 1px solid #E5DFD5;
-      text-align: center;
-      font-size: 11.5px;
-      line-height: 1.5;
-      color: #8C857D;
-    }
-    .content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 32px 40px 64px;
-      background-color: #FAF7F2;
-    }
-    .content-section {
-      display: none;
-      max-width: 820px;
-    }
-    .content-section.active { display: block; }
-    .section-head {
-      margin-bottom: 20px;
-    }
-    .section-head h1 {
-      color: #1A1A1A;
-      font-size: 26px;
-      font-weight: 700;
-      margin: 0 0 6px;
-      letter-spacing: -0.4px;
-    }
-    .section-subtitle {
-      margin: 0;
-      font-size: 14px;
-      color: #6B6661;
-    }
-    .card {
-      background: #FFFFFF;
-      border: 1px solid #EAE4DA;
-      border-radius: 16px;
-      padding: 24px;
-      box-shadow: 0 2px 10px rgba(28, 25, 23, 0.04);
-    }
-    .card + .card { margin-top: 18px; }
-    .source-grid {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-    .source-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      background: #FAF7F2;
-      border: 1px solid #E5DFD5;
-      border-radius: 999px;
-      font-size: 12.5px;
-      font-weight: 500;
-      color: #1A1A1A;
-      margin: 0;
-      cursor: pointer;
-    }
-    .source-pill:has(input:checked) {
-      background: #FFF7ED;
-      border-color: #F59E0B;
-      color: #C2410C;
-      font-weight: 600;
-    }
-    .source-pill input[type="checkbox"] {
-      accent-color: #1A1A1A;
-      margin: 0;
-    }
-    .trending-meta {
-      font-size: 12.5px;
-      color: #6B6661;
-      margin-bottom: 10px;
-    }
-    .trending-list {
-      list-style: none;
-      margin: 12px 0 0;
-      padding: 0;
-      max-height: 220px;
-      overflow-y: auto;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .trending-list li {
-      padding: 5px 10px;
-      background: #FAF7F2;
-      border: 1px solid #EAE4DA;
-      border-radius: 9px;
-      font-size: 12.5px;
-      color: #1A1A1A;
-      line-height: 1.4;
-    }
-    .form-group { margin-bottom: 22px; }
-    .form-group:last-child { margin-bottom: 0; }
-    label {
-      display: block;
-      margin-bottom: 8px;
-      font-weight: 600;
-      font-size: 14px;
-      color: #1A1A1A;
-    }
-    .label-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 8px;
-    }
-    .label-row label { margin-bottom: 0; }
-    .topic-count-badge {
-      display: inline-block;
-      padding: 3px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      color: #C2410C;
-      background-color: #FFF7ED;
-      border: 1px solid #FED7AA;
-      border-radius: 999px;
-    }
-    .hint {
-      font-size: 12.5px;
-      color: #6B6661;
-      margin-top: 6px;
-      line-height: 1.5;
-    }
-    input[type="number"], textarea {
-      width: 100%;
-      padding: 10px 13px;
-      font-family: inherit;
-      font-size: 14px;
-      line-height: 1.55;
-      color: #1A1A1A;
-      background-color: #FAF7F2;
-      border-radius: 10px;
-      border: 1px solid #E5DFD5;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
-    }
-    input[type="number"]:focus, textarea:focus {
-      outline: none;
-      background-color: #FFFFFF;
-      border-color: #F59E0B;
-      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
-    }
-    textarea {
-      resize: vertical;
-      min-height: 230px;
-    }
-    .runmode-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .radio-group {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .radio-group label, .runmode-grid label {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 0;
-      padding: 11px 13px;
-      background: #FAF7F2;
-      border: 1px solid #E5DFD5;
-      border-radius: 11px;
-      font-weight: 500;
-      font-size: 13.5px;
-      color: #1A1A1A;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-    }
-    .radio-group label:hover, .runmode-grid label:hover { border-color: #D6CFC3; }
-    .radio-group label:has(input:checked), .runmode-grid label:has(input:checked) {
-      background: #FFF7ED;
-      border-color: #F59E0B;
-      color: #C2410C;
-      font-weight: 600;
-    }
-    .radio-group input[type="radio"], .runmode-grid input[type="radio"] {
-      accent-color: #1A1A1A;
-      margin: 0;
-    }
-    .sub-setting {
-      margin-top: 12px;
-      padding: 14px 16px;
-      background: #FAF7F2;
-      border-left: 3px solid #F59E0B;
-      border-radius: 0 10px 10px 0;
-      display: none;
-    }
-    .stealth-detail-box {
-      margin: 10px 0 12px;
-      padding: 11px 14px;
-      background: #FFFFFF;
-      border: 1px solid #EAE4DA;
-      border-radius: 10px;
-      font-size: 13px;
-      line-height: 1.5;
-      color: #57524C;
-    }
-    .stealth-detail-title {
-      font-weight: 700;
-      color: #C2410C;
-      margin-bottom: 3px;
-    }
-    .stealth-detail-summary {
-      color: #4B4641;
-      margin-bottom: 6px;
-    }
-    .stealth-detail-list {
-      margin: 0;
-      padding-left: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      color: #6B6661;
-    }
-    .checkbox-group {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .checkbox-card {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      padding: 12px 14px;
-      background: #FAF7F2;
-      border: 1px solid #EAE4DA;
-      border-radius: 11px;
-      cursor: pointer;
-      margin: 0;
-      font-weight: 500;
-      transition: border-color 0.15s ease, background-color 0.15s ease;
-    }
-    .checkbox-card:hover {
-      border-color: #D6CFC3;
-      background: #FFFFFF;
-    }
-    .checkbox-card input[type="checkbox"] {
-      accent-color: #1A1A1A;
-      width: 16px;
-      height: 16px;
-      margin: 2px 0 0;
-      flex-shrink: 0;
-    }
-    .checkbox-title {
-      display: block;
-      font-size: 14px;
-      font-weight: 600;
-      color: #1A1A1A;
-    }
-    .checkbox-desc {
-      display: block;
-      font-size: 12.5px;
-      font-weight: 400;
-      color: #6B6661;
-      margin-top: 2px;
-    }
-    .file-upload-box {
-      padding: 16px;
-      background-color: #FAF7F2;
-      border: 1.5px dashed #D6CFC3;
-      border-radius: 12px;
-      transition: border-color 0.15s ease, background-color 0.15s ease;
-    }
-    .file-upload-box:hover {
-      border-color: #F59E0B;
-      background-color: #FFF7ED;
-    }
-    input[type="file"] {
-      width: 100%;
-      font-family: inherit;
-      font-size: 13px;
-      color: #1A1A1A;
-    }
-    .button-row {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-      margin-top: 14px;
-    }
-    button {
-      padding: 10px 18px;
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 600;
-      color: #FFFFFF;
-      background-color: #1A1A1A;
-      border: 1px solid transparent;
-      border-radius: 11px;
-      cursor: pointer;
-      transition: background-color 0.15s ease, transform 0.05s ease;
-    }
-    button:hover { background-color: #333333; }
-    button:active { transform: translateY(1px); }
-    button.btn-secondary {
-      background-color: #FAF7F2;
-      color: #1A1A1A;
-      border-color: #E5DFD5;
-    }
-    button.btn-secondary:hover { background-color: #EFECE5; }
-    button.btn-danger { background-color: #DC2626; }
-    button.btn-danger:hover { background-color: #B91C1C; }
-    .logs-table-wrap {
-      overflow: auto;
-      max-height: 440px;
-      border: 1px solid #EAE4DA;
-      background: #FFFFFF;
-      border-radius: 12px;
-    }
-    #runLogsTable {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13.5px;
-    }
-    #runLogsTable th {
-      text-align: left;
-      padding: 11px 14px;
-      background-color: #FAF7F2;
-      border-bottom: 1px solid #EAE4DA;
-      color: #1A1A1A;
-      font-weight: 600;
-      position: sticky;
-      top: 0;
-    }
-    .about-meta {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-      margin-bottom: 20px;
-    }
-    .meta-tile {
-      padding: 12px 14px;
-      background: #FAF7F2;
-      border: 1px solid #EAE4DA;
-      border-radius: 12px;
-    }
-    .meta-label {
-      font-size: 12px;
-      font-weight: 600;
-      color: #8C857D;
-      margin-bottom: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
-    }
-    .meta-value {
-      font-size: 14.5px;
-      font-weight: 700;
-      color: #1A1A1A;
-      margin: 0;
-    }
-    .changelog-list {
-      padding-left: 20px;
-      margin: 0;
-      line-height: 1.75;
-      font-size: 14px;
-      color: #4B4641;
-    }
-    #status {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background-color: #1A1A1A;
-      color: #FFFFFF;
-      font-weight: 600;
-      font-size: 13.5px;
-      text-align: center;
-      padding: 12px 20px;
-      border-radius: 12px;
-      box-shadow: 0 8px 24px rgba(26, 26, 26, 0.22);
-      display: none;
-      z-index: 100;
-    }
-    #status.error { background-color: #DC2626; }
-    .edge-banner {
-      display: none;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      padding: 12px 16px;
-      margin-bottom: 16px;
-      background: #FFF7ED;
-      border: 1px solid #FED7AA;
-      border-radius: 12px;
-    }
-    .edge-banner-body {
-      flex: 1;
-      min-width: 0;
-    }
-    .edge-banner-title {
-      font-size: 14px;
-      font-weight: 700;
-      color: #9A3412;
-      margin-bottom: 4px;
-    }
-    .edge-banner-text {
-      font-size: 13px;
-      line-height: 1.5;
-      color: #7C2D12;
-    }
-    .edge-banner-btn {
-      flex-shrink: 0;
-      padding: 9px 14px;
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      color: #9A3412;
-      background: #FFFFFF;
-      border: 1px solid #FDBA74;
-      border-radius: 10px;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-    }
-    .edge-banner-btn:hover {
-      background: #FFEDD5;
-      border-color: #FB923C;
-    }
-    .nav-badge {
-      margin-left: auto;
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 700;
-      color: #C2410C;
-      background: #FFF7ED;
-      border: 1px solid #FED7AA;
-    }
-    #sidebar-nav li a.active .nav-badge {
-      background: #F59E0B;
-      border-color: #F59E0B;
-      color: #1A1A1A;
-    }
-    .update-box {
-      padding: 16px;
-      margin-bottom: 22px;
-      background: #FAF7F2;
-      border: 1px solid #EAE4DA;
-      border-radius: 12px;
-    }
-    .update-box.has-update {
-      background: #FFF7ED;
-      border-color: #FED7AA;
-    }
-    .update-box.critical {
-      background: #FEF2F2;
-      border-color: #FECACA;
-    }
-    .update-box-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-    .update-box-head button {
-      margin-top: 0;
-    }
-    .update-box-title {
-      font-size: 14.5px;
-      font-weight: 700;
-      color: #1A1A1A;
-      margin-bottom: 3px;
-    }
-    .update-box.has-update .update-box-title { color: #9A3412; }
-    .update-box.critical .update-box-title { color: #991B1B; }
-    .update-box-desc {
-      font-size: 13px;
-      color: #6B6661;
-      line-height: 1.45;
-    }
-    .update-notes-list {
-      margin: 10px 0 0;
-      padding-left: 18px;
-      font-size: 13px;
-      line-height: 1.5;
-      color: #57524C;
-    }
-    @media (max-width: 760px) {
-      body { flex-direction: column; height: auto; overflow: auto; }
-      .sidebar { width: 100%; }
-      .radio-group, .runmode-grid, .about-meta { grid-template-columns: 1fr; }
-      .edge-banner { flex-direction: column; align-items: stretch; }
-    }
-  </style>
-</head>
-<body>
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-icon" aria-hidden="true">
-        <img src="icons/icon48.png" alt="Rewards Helper" width="28" height="28">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Dashboard · Rewards Helper · by duyaivy</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background-color: #faf7f2;
+        color: #1a1a1a;
+        margin: 0;
+        display: flex;
+        height: 100vh;
+        overflow: hidden;
+      }
+      .sidebar {
+        width: 256px;
+        flex-shrink: 0;
+        background-color: #f3efe7;
+        color: #1a1a1a;
+        padding: 24px 16px 18px;
+        border-right: 1px solid #e8e2d7;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 4px 8px 14px;
+        border-bottom: 1px solid #e5dfd5;
+      }
+      .brand-icon {
+        width: 38px;
+        height: 38px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #ffffff;
+        border: 1px solid #e5dfd5;
+        border-radius: 11px;
+      }
+      .brand-text {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+      .brand-text h2 {
+        margin: 0;
+        font-size: 16.5px;
+        font-weight: 700;
+        letter-spacing: -0.2px;
+        color: #1a1a1a;
+        line-height: 1.2;
+      }
+      .author-pill {
+        display: inline-block;
+        width: fit-content;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #c2410c;
+        background: #fff7ed;
+        border: 1px solid #fed7aa;
+      }
+      #sidebar-nav ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      #sidebar-nav li a {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 14px;
+        text-decoration: none;
+        color: #57524c;
+        border-radius: 12px;
+        font-weight: 500;
+        font-size: 14px;
+        transition:
+          background-color 0.15s ease,
+          color 0.15s ease;
+      }
+      #sidebar-nav li a svg {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        pointer-events: none;
+        opacity: 0.85;
+      }
+      #sidebar-nav li a span {
+        pointer-events: none;
+      }
+      #sidebar-nav li a:hover {
+        background-color: #eae4da;
+        color: #1a1a1a;
+      }
+      #sidebar-nav li a.active {
+        background-color: #1a1a1a;
+        color: #ffffff;
+        font-weight: 600;
+        box-shadow: 0 3px 10px rgba(26, 26, 26, 0.14);
+      }
+      #sidebar-nav li a.active svg {
+        opacity: 1;
+      }
+      .signature {
+        margin-top: auto;
+        padding-top: 14px;
+        border-top: 1px solid #e5dfd5;
+        text-align: center;
+        font-size: 11.5px;
+        line-height: 1.5;
+        color: #8c857d;
+      }
+      .content {
+        flex: 1;
+        overflow-y: auto;
+        padding: 32px 40px 64px;
+        background-color: #faf7f2;
+      }
+      .content-section {
+        display: none;
+        max-width: 820px;
+      }
+      .content-section.active {
+        display: block;
+      }
+      .section-head {
+        margin-bottom: 20px;
+      }
+      .section-head h1 {
+        color: #1a1a1a;
+        font-size: 26px;
+        font-weight: 700;
+        margin: 0 0 6px;
+        letter-spacing: -0.4px;
+      }
+      .section-subtitle {
+        margin: 0;
+        font-size: 14px;
+        color: #6b6661;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #eae4da;
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 2px 10px rgba(28, 25, 23, 0.04);
+      }
+      .card + .card {
+        margin-top: 18px;
+      }
+      .source-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .source-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        background: #faf7f2;
+        border: 1px solid #e5dfd5;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: #1a1a1a;
+        margin: 0;
+        cursor: pointer;
+      }
+      .source-pill:has(input:checked) {
+        background: #fff7ed;
+        border-color: #f59e0b;
+        color: #c2410c;
+        font-weight: 600;
+      }
+      .source-pill input[type="checkbox"] {
+        accent-color: #1a1a1a;
+        margin: 0;
+      }
+      .trending-meta {
+        font-size: 12.5px;
+        color: #6b6661;
+        margin-bottom: 10px;
+      }
+      .trending-list {
+        list-style: none;
+        margin: 12px 0 0;
+        padding: 0;
+        max-height: 220px;
+        overflow-y: auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .trending-list li {
+        padding: 5px 10px;
+        background: #faf7f2;
+        border: 1px solid #eae4da;
+        border-radius: 9px;
+        font-size: 12.5px;
+        color: #1a1a1a;
+        line-height: 1.4;
+      }
+      .form-group {
+        margin-bottom: 22px;
+      }
+      .form-group:last-child {
+        margin-bottom: 0;
+      }
+      label {
+        display: block;
+        margin-bottom: 8px;
+        font-weight: 600;
+        font-size: 14px;
+        color: #1a1a1a;
+      }
+      .label-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+      .label-row label {
+        margin-bottom: 0;
+      }
+      .topic-count-badge {
+        display: inline-block;
+        padding: 3px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #c2410c;
+        background-color: #fff7ed;
+        border: 1px solid #fed7aa;
+        border-radius: 999px;
+      }
+      .hint {
+        font-size: 12.5px;
+        color: #6b6661;
+        margin-top: 6px;
+        line-height: 1.5;
+      }
+      input[type="number"],
+      textarea {
+        width: 100%;
+        padding: 10px 13px;
+        font-family: inherit;
+        font-size: 14px;
+        line-height: 1.55;
+        color: #1a1a1a;
+        background-color: #faf7f2;
+        border-radius: 10px;
+        border: 1px solid #e5dfd5;
+        transition:
+          border-color 0.15s ease,
+          box-shadow 0.15s ease,
+          background-color 0.15s ease;
+      }
+      input[type="number"]:focus,
+      textarea:focus {
+        outline: none;
+        background-color: #ffffff;
+        border-color: #f59e0b;
+        box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+      }
+      textarea {
+        resize: vertical;
+        min-height: 230px;
+      }
+      .runmode-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .radio-group {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .radio-group label,
+      .runmode-grid label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding: 11px 13px;
+        background: #faf7f2;
+        border: 1px solid #e5dfd5;
+        border-radius: 11px;
+        font-weight: 500;
+        font-size: 13.5px;
+        color: #1a1a1a;
+        cursor: pointer;
+        transition:
+          border-color 0.15s ease,
+          background-color 0.15s ease,
+          color 0.15s ease;
+      }
+      .radio-group label:hover,
+      .runmode-grid label:hover {
+        border-color: #d6cfc3;
+      }
+      .radio-group label:has(input:checked),
+      .runmode-grid label:has(input:checked) {
+        background: #fff7ed;
+        border-color: #f59e0b;
+        color: #c2410c;
+        font-weight: 600;
+      }
+      .radio-group input[type="radio"],
+      .runmode-grid input[type="radio"] {
+        accent-color: #1a1a1a;
+        margin: 0;
+      }
+      .sub-setting {
+        margin-top: 12px;
+        padding: 14px 16px;
+        background: #faf7f2;
+        border-left: 3px solid #f59e0b;
+        border-radius: 0 10px 10px 0;
+        display: none;
+      }
+      .stealth-detail-box {
+        margin: 10px 0 12px;
+        padding: 11px 14px;
+        background: #ffffff;
+        border: 1px solid #eae4da;
+        border-radius: 10px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #57524c;
+      }
+      .stealth-detail-title {
+        font-weight: 700;
+        color: #c2410c;
+        margin-bottom: 3px;
+      }
+      .stealth-detail-summary {
+        color: #4b4641;
+        margin-bottom: 6px;
+      }
+      .stealth-detail-list {
+        margin: 0;
+        padding-left: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        color: #6b6661;
+      }
+      .checkbox-group {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .checkbox-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 14px;
+        background: #faf7f2;
+        border: 1px solid #eae4da;
+        border-radius: 11px;
+        cursor: pointer;
+        margin: 0;
+        font-weight: 500;
+        transition:
+          border-color 0.15s ease,
+          background-color 0.15s ease;
+      }
+      .checkbox-card:hover {
+        border-color: #d6cfc3;
+        background: #ffffff;
+      }
+      .checkbox-card input[type="checkbox"] {
+        accent-color: #1a1a1a;
+        width: 16px;
+        height: 16px;
+        margin: 2px 0 0;
+        flex-shrink: 0;
+      }
+      .checkbox-title {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+        color: #1a1a1a;
+      }
+      .checkbox-desc {
+        display: block;
+        font-size: 12.5px;
+        font-weight: 400;
+        color: #6b6661;
+        margin-top: 2px;
+      }
+      .file-upload-box {
+        padding: 16px;
+        background-color: #faf7f2;
+        border: 1.5px dashed #d6cfc3;
+        border-radius: 12px;
+        transition:
+          border-color 0.15s ease,
+          background-color 0.15s ease;
+      }
+      .file-upload-box:hover {
+        border-color: #f59e0b;
+        background-color: #fff7ed;
+      }
+      input[type="file"] {
+        width: 100%;
+        font-family: inherit;
+        font-size: 13px;
+        color: #1a1a1a;
+      }
+      .button-row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      button {
+        padding: 10px 18px;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+        background-color: #1a1a1a;
+        border: 1px solid transparent;
+        border-radius: 11px;
+        cursor: pointer;
+        transition:
+          background-color 0.15s ease,
+          transform 0.05s ease;
+      }
+      button:hover {
+        background-color: #333333;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button.btn-secondary {
+        background-color: #faf7f2;
+        color: #1a1a1a;
+        border-color: #e5dfd5;
+      }
+      button.btn-secondary:hover {
+        background-color: #efece5;
+      }
+      button.btn-danger {
+        background-color: #dc2626;
+      }
+      button.btn-danger:hover {
+        background-color: #b91c1c;
+      }
+      .logs-table-wrap {
+        overflow: auto;
+        max-height: 440px;
+        border: 1px solid #eae4da;
+        background: #ffffff;
+        border-radius: 12px;
+      }
+      #runLogsTable {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+      }
+      #runLogsTable th {
+        text-align: left;
+        padding: 11px 14px;
+        background-color: #faf7f2;
+        border-bottom: 1px solid #eae4da;
+        color: #1a1a1a;
+        font-weight: 600;
+        position: sticky;
+        top: 0;
+      }
+      .about-meta {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+      .meta-tile {
+        padding: 12px 14px;
+        background: #faf7f2;
+        border: 1px solid #eae4da;
+        border-radius: 12px;
+      }
+      .meta-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #8c857d;
+        margin-bottom: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+      }
+      .meta-value {
+        font-size: 14.5px;
+        font-weight: 700;
+        color: #1a1a1a;
+        margin: 0;
+      }
+      .changelog-list {
+        padding-left: 20px;
+        margin: 0;
+        line-height: 1.75;
+        font-size: 14px;
+        color: #4b4641;
+      }
+      #status {
+        position: fixed;
+        bottom: 24px;
+        right: 24px;
+        background-color: #1a1a1a;
+        color: #ffffff;
+        font-weight: 600;
+        font-size: 13.5px;
+        text-align: center;
+        padding: 12px 20px;
+        border-radius: 12px;
+        box-shadow: 0 8px 24px rgba(26, 26, 26, 0.22);
+        display: none;
+        z-index: 100;
+      }
+      #status.error {
+        background-color: #dc2626;
+      }
+      .edge-banner {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 12px 16px;
+        margin-bottom: 16px;
+        background: #fff7ed;
+        border: 1px solid #fed7aa;
+        border-radius: 12px;
+      }
+      .edge-banner-body {
+        flex: 1;
+        min-width: 0;
+      }
+      .edge-banner-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: #9a3412;
+        margin-bottom: 4px;
+      }
+      .edge-banner-text {
+        font-size: 13px;
+        line-height: 1.5;
+        color: #7c2d12;
+      }
+      .edge-banner-btn {
+        flex-shrink: 0;
+        padding: 9px 14px;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        color: #9a3412;
+        background: #ffffff;
+        border: 1px solid #fdba74;
+        border-radius: 10px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          background-color 0.15s ease,
+          border-color 0.15s ease;
+      }
+      .edge-banner-btn:hover {
+        background: #ffedd5;
+        border-color: #fb923c;
+      }
+      .nav-badge {
+        margin-left: auto;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: #c2410c;
+        background: #fff7ed;
+        border: 1px solid #fed7aa;
+      }
+      #sidebar-nav li a.active .nav-badge {
+        background: #f59e0b;
+        border-color: #f59e0b;
+        color: #1a1a1a;
+      }
+      .update-box {
+        padding: 16px;
+        margin-bottom: 22px;
+        background: #faf7f2;
+        border: 1px solid #eae4da;
+        border-radius: 12px;
+      }
+      .update-box.has-update {
+        background: #fff7ed;
+        border-color: #fed7aa;
+      }
+      .update-box.critical {
+        background: #fef2f2;
+        border-color: #fecaca;
+      }
+      .update-box-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      .update-box-head button {
+        margin-top: 0;
+      }
+      .update-box-title {
+        font-size: 14.5px;
+        font-weight: 700;
+        color: #1a1a1a;
+        margin-bottom: 3px;
+      }
+      .update-box.has-update .update-box-title {
+        color: #9a3412;
+      }
+      .update-box.critical .update-box-title {
+        color: #991b1b;
+      }
+      .update-box-desc {
+        font-size: 13px;
+        color: #6b6661;
+        line-height: 1.45;
+      }
+      .update-notes-list {
+        margin: 10px 0 0;
+        padding-left: 18px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #57524c;
+      }
+      @media (max-width: 760px) {
+        body {
+          flex-direction: column;
+          height: auto;
+          overflow: auto;
+        }
+        .sidebar {
+          width: 100%;
+        }
+        .radio-group,
+        .runmode-grid,
+        .about-meta {
+          grid-template-columns: 1fr;
+        }
+        .edge-banner {
+          flex-direction: column;
+          align-items: stretch;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <img
+            src="icons/icon48.png"
+            alt="Rewards Helper"
+            width="28"
+            height="28"
+          />
+        </div>
+        <div class="brand-text">
+          <h2>Rewards Helper</h2>
+          <span class="author-pill">by duyaivy</span>
+        </div>
       </div>
-      <div class="brand-text">
-        <h2>Rewards Helper</h2>
-        <span class="author-pill">by duyaivy</span>
-      </div>
-    </div>
 
-    <nav id="sidebar-nav">
-      <ul>
-        <li>
-          <a href="#" data-section="general" class="active">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            <span>Cài đặt chung</span>
-          </a>
-        </li>
-        <li>
-          <a href="#" data-section="topics">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
-            <span>Tin hot &amp; Chủ đề</span>
-          </a>
-        </li>
-        <li>
-          <a href="#" data-section="logs">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            <span>Nhật ký</span>
-          </a>
-        </li>
-        <li>
-          <a href="#" data-section="about">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-            <span>Giới thiệu</span>
-            <span id="aboutUpdateBadge" class="nav-badge" style="display:none;">Mới</span>
-          </a>
-        </li>
-      </ul>
-    </nav>
+      <nav id="sidebar-nav">
+        <ul>
+          <li>
+            <a href="#" data-section="general" class="active">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path
+                  d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+                />
+              </svg>
+              <span>Cài đặt chung</span>
+            </a>
+          </li>
+          <li>
+            <a href="#" data-section="topics">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"
+                />
+                <path d="M18 14h-8" />
+                <path d="M15 18h-5" />
+                <path d="M10 6h8v4h-8V6Z" />
+              </svg>
+              <span>Tin hot &amp; Chủ đề</span>
+            </a>
+          </li>
+          <li>
+            <a href="#" data-section="logs">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+                />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+              </svg>
+              <span>Nhật ký</span>
+            </a>
+          </li>
+          <li>
+            <a href="#" data-section="about">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+              </svg>
+              <span>Giới thiệu</span>
+              <span
+                id="aboutUpdateBadge"
+                class="nav-badge"
+                style="display: none"
+                >Mới</span
+              >
+            </a>
+          </li>
+        </ul>
+      </nav>
 
-    <div id="signature" class="signature"></div>
-  </aside>
+      <div id="signature" class="signature"></div>
+    </aside>
 
-  <main class="content">
-    <div id="general" class="content-section active">
-      <div class="section-head">
-        <h1>Cài đặt chung</h1>
-        <p class="section-subtitle">Cấu hình chế độ tự động tìm đến khi đủ Desktop, độ trễ và hành vi tab.</p>
-      </div>
-      <div id="edgeManualBanner" class="edge-banner" role="status">
-        <div class="edge-banner-body">
-          <div class="edge-banner-title">Lưu ý trên Microsoft Edge</div>
-          <div class="edge-banner-text">
-            Trên Edge, bạn cần bấm tay Daily Set &amp; Keep earning; tiện ích vẫn tự tìm kiếm đủ điểm mỗi ngày (dùng Chrome để tự động hết).
-          </div>
+    <main class="content">
+      <div id="general" class="content-section active">
+        <div class="section-head">
+          <h1>Cài đặt chung</h1>
+          <p class="section-subtitle">
+            Cấu hình chế độ tự động tìm đến khi đủ Desktop, độ trễ và hành vi
+            tab.
+          </p>
         </div>
-        <button id="optionsOpenEarnBtn" type="button" class="edge-banner-btn">Mở Rewards ↗</button>
-      </div>
-      <div class="card">
-        <div class="form-group">
-          <label>Chế độ chạy khi bấm "Bắt đầu":</label>
-          <div class="runmode-grid">
-            <label><input type="radio" name="runMode" value="auto_desktop" checked> Tự động tìm cho đến khi đủ Desktop</label>
-            <label><input type="radio" name="runMode" value="manual"> Chạy theo số lượt tự nhập</label>
+        <div id="edgeManualBanner" class="edge-banner" role="status">
+          <div class="edge-banner-body">
+            <div class="edge-banner-title">Lưu ý trên Microsoft Edge</div>
+            <div class="edge-banner-text">
+              Trên Edge, bạn cần bấm tay Daily Set &amp; Keep earning; tiện ích
+              vẫn tự tìm kiếm đủ điểm mỗi ngày (dùng Chrome để tự động hết).
+            </div>
           </div>
-          <div id="manualCountSetting" class="sub-setting">
-            <label for="tabsToOpen">Số lượt tìm kiếm mỗi lần chạy thủ công (1–100):</label>
-            <input type="number" id="tabsToOpen" min="1" max="100" value="1">
-          </div>
-          <div class="hint">Ở chế độ mặc định, tiện ích tự mở trang <code>rewards.bing.com/earn</code>, đọc trực tiếp mục <strong>Desktop Bing search</strong> và tự tìm cho đến khi đủ điểm hôm nay.</div>
+          <button id="optionsOpenEarnBtn" type="button" class="edge-banner-btn">
+            Mở Rewards ↗
+          </button>
         </div>
-        <div class="form-group">
-          <label>Cơ chế delay giữa các lượt tìm kiếm:</label>
-          <div class="radio-group">
-            <label><input type="radio" name="delayMode" value="immediate"> Mở ngay lập tức</label>
-            <label><input type="radio" name="delayMode" value="fixed"> Delay cố định (X giây)</label>
-            <label><input type="radio" name="delayMode" value="random" checked> Ngẫu nhiên (5–20s)</label>
+        <div class="card">
+          <div class="form-group">
+            <label>Chế độ chạy khi bấm "Bắt đầu":</label>
+            <div class="runmode-grid">
+              <label
+                ><input
+                  type="radio"
+                  name="runMode"
+                  value="auto_desktop"
+                  checked
+                />
+                Tự động tìm cho đến khi đủ Desktop</label
+              >
+              <label
+                ><input type="radio" name="runMode" value="manual" /> Chạy theo
+                số lượt tự nhập</label
+              >
+            </div>
+            <div id="manualCountSetting" class="sub-setting">
+              <label for="tabsToOpen"
+                >Số lượt tìm kiếm mỗi lần chạy thủ công (1–100):</label
+              >
+              <input
+                type="number"
+                id="tabsToOpen"
+                min="1"
+                max="100"
+                value="1"
+              />
+            </div>
+            <div class="hint">
+              Ở chế độ mặc định, tiện ích tự mở trang
+              <code>rewards.bing.com/earn</code>, đọc trực tiếp mục
+              <strong>Desktop Bing search</strong> và tự tìm cho đến khi đủ điểm
+              hôm nay.
+            </div>
           </div>
-          <div id="fixedDelaySetting" class="sub-setting">
-            <label for="fixedDelaySeconds">Số giây delay (1-25 giây):</label>
-            <input type="number" id="fixedDelaySeconds" min="1" max="25" value="5">
-          </div>
-        </div>
-        <div class="form-group">
-          <label>Tùy chọn tự động &amp; tab tìm kiếm:</label>
-          <div class="checkbox-group">
-            <label class="checkbox-card">
-              <input type="checkbox" id="prioritizeDailySet" checked>
-              <span>
-                <span class="checkbox-title">Ưu tiên hoàn thành 3 nhiệm vụ Daily Set trước</span>
-                <span class="checkbox-desc">Tự động làm 3 nhiệm vụ Daily Set trước khi tìm kiếm tự do (tự động trên Chrome; trên Edge bấm tay).</span>
-              </span>
-            </label>
-            <label class="checkbox-card">
-              <input type="checkbox" id="autoKeepEarning" checked>
-              <span>
-                <span class="checkbox-title">Tự động hoàn thành mục Keep earning (các thẻ có điểm)</span>
-                <span class="checkbox-desc">Chỉ làm các thẻ có điểm thưởng và bỏ qua thẻ 0 điểm (tự động trên Chrome; trên Edge bấm tay).</span>
-              </span>
-            </label>
-            <label class="checkbox-card">
-              <input type="checkbox" id="autoVisualSearch" checked>
-              <span>
-                <span class="checkbox-title">Tự động làm Visual Search Streak (lấy ảnh từ báo RSS)</span>
-                <span class="checkbox-desc">Nếu tài khoản có thẻ Visual Search Streak chưa hoàn thành, tự lấy ảnh trực tuyến từ các báo (VnExpress, Tuổi Trẻ, Dân Trí, Google Trends) để tìm kiếm bằng hình ảnh trên Bing.</span>
-              </span>
-            </label>
-            <label class="checkbox-card">
-              <input type="checkbox" id="useTrendingTopics" checked>
-              <span>
-                <span class="checkbox-title">Tự động lấy chủ đề hot từ báo chí hôm nay</span>
-                <span class="checkbox-desc">Tự động cập nhật từ khóa xu hướng và tin mới mỗi ngày từ Google Trends, VnExpress, Tuổi Trẻ, Dân Trí và Google News.</span>
-              </span>
-            </label>
-            <label class="checkbox-card">
-              <input type="checkbox" id="runInBackground" checked>
-              <span>
-                <span class="checkbox-title">Mở tab chạy ngầm (không chuyển sang tab tìm kiếm)</span>
-                <span class="checkbox-desc">Giữ nguyên tab bạn đang làm việc, không làm gián đoạn thao tác.</span>
-              </span>
-            </label>
-            <label class="checkbox-card">
-              <input type="checkbox" id="autoCloseTab" checked>
-              <span>
-                <span class="checkbox-title">Tự động đóng tab sau khi hoàn thành</span>
-                <span class="checkbox-desc">Đợi lượt tìm kiếm cuối cùng tải xong rồi đóng tab tìm kiếm gọn gàng.</span>
-              </span>
-            </label>
-          </div>
-        </div>
-        <div class="form-group">
-          <label>Chống bị quét · Mô phỏng người dùng thật:</label>
-          <div class="checkbox-group">
-            <label class="checkbox-card">
-              <input type="checkbox" id="antiDetectionEnabled" checked>
-              <span>
-                <span class="checkbox-title">Bật chế độ chống bị quét (Mô phỏng người dùng thật)</span>
-                <span class="checkbox-desc">Thay vì nhảy URL liên tục, tiện ích tự gõ ô tìm kiếm Bing, cuộn đọc, di chuột, click ngẫu nhiên kết quả rồi quay lại và nghỉ giải lao tự nhiên.</span>
-              </span>
-            </label>
-          </div>
-          <div id="stealthSettingsPanel" class="sub-setting" style="display: block;">
-            <label>Mức độ bảo vệ:</label>
+          <div class="form-group">
+            <label>Cơ chế delay giữa các lượt tìm kiếm:</label>
             <div class="radio-group">
-              <label><input type="radio" name="stealthLevel" value="light"> Nhẹ (Nhanh)</label>
-              <label><input type="radio" name="stealthLevel" value="balanced" checked> Cân bằng (Khuyên dùng)</label>
-              <label><input type="radio" name="stealthLevel" value="strict"> An toàn cao (Chống cooldown)</label>
+              <label
+                ><input type="radio" name="delayMode" value="immediate" /> Mở
+                ngay lập tức</label
+              >
+              <label
+                ><input type="radio" name="delayMode" value="fixed" /> Delay cố
+                định (X giây)</label
+              >
+              <label
+                ><input type="radio" name="delayMode" value="random" checked />
+                Ngẫu nhiên (5–20s)</label
+              >
             </div>
-            <div id="stealthLevelDetail" class="stealth-detail-box" aria-live="polite">
-              <div id="stealthDetailTitle" class="stealth-detail-title"></div>
-              <div id="stealthDetailSummary" class="stealth-detail-summary"></div>
-              <ul id="stealthDetailList" class="stealth-detail-list"></ul>
+            <div id="fixedDelaySetting" class="sub-setting">
+              <label for="fixedDelaySeconds">Số giây delay (1-25 giây):</label>
+              <input
+                type="number"
+                id="fixedDelaySeconds"
+                min="1"
+                max="25"
+                value="5"
+              />
             </div>
+          </div>
+          <div class="form-group">
+            <label>Tùy chọn tự động &amp; tab tìm kiếm:</label>
             <div class="checkbox-group">
               <label class="checkbox-card">
-                <input type="checkbox" id="humanTyping" checked>
+                <input type="checkbox" id="prioritizeDailySet" checked />
                 <span>
-                  <span class="checkbox-title">Gõ từng ký tự vào ô tìm kiếm Bing</span>
-                  <span class="checkbox-desc">Gõ trực tiếp vào thanh tìm kiếm với nhịp nhanh/chậm, ngắt nghỉ suy nghĩ ngẫu nhiên và thỉnh thoảng gõ nhầm rồi xóa như người thật.</span>
+                  <span class="checkbox-title"
+                    >Ưu tiên hoàn thành 3 nhiệm vụ Daily Set trước</span
+                  >
+                  <span class="checkbox-desc"
+                    >Tự động làm 3 nhiệm vụ Daily Set trước khi tìm kiếm tự do
+                    (tự động trên Chrome; trên Edge bấm tay).</span
+                  >
                 </span>
               </label>
               <label class="checkbox-card">
-                <input type="checkbox" id="humanScroll" checked>
+                <input type="checkbox" id="autoKeepEarning" checked />
                 <span>
-                  <span class="checkbox-title">Cuộn chuột đa nhịp, dừng đọc &amp; di chuột</span>
-                  <span class="checkbox-desc">Cuộn trang mượt từng đoạn ngẫu nhiên, thỉnh thoảng cuộn ngược lên và di chuột qua tiêu đề kết quả.</span>
+                  <span class="checkbox-title"
+                    >Tự động hoàn thành mục Keep earning (các thẻ có điểm)</span
+                  >
+                  <span class="checkbox-desc"
+                    >Chỉ làm các thẻ có điểm thưởng và bỏ qua thẻ 0 điểm (tự
+                    động trên Chrome; trên Edge bấm tay).</span
+                  >
                 </span>
               </label>
               <label class="checkbox-card">
-                <input type="checkbox" id="humanClickResult" checked>
+                <input type="checkbox" id="autoVisualSearch" checked />
                 <span>
-                  <span class="checkbox-title">Click ngẫu nhiên vào 1 trang kết quả rồi quay lại</span>
-                  <span class="checkbox-desc">Tự chọn ngẫu nhiên kết quả tự nhiên (bỏ qua quảng cáo), dừng đọc vài giây rồi quay về Bing.</span>
+                  <span class="checkbox-title"
+                    >Tự động làm Visual Search Streak (lấy ảnh từ báo RSS)</span
+                  >
+                  <span class="checkbox-desc"
+                    >Nếu tài khoản có thẻ Visual Search Streak chưa hoàn thành,
+                    tự lấy ảnh trực tuyến từ các báo (VnExpress, Tuổi Trẻ, Dân
+                    Trí, Google Trends) để tìm kiếm bằng hình ảnh trên
+                    Bing.</span
+                  >
                 </span>
               </label>
               <label class="checkbox-card">
-                <input type="checkbox" id="humanMicroBreaks" checked>
+                <input type="checkbox" id="useTrendingTopics" checked />
                 <span>
-                  <span class="checkbox-title">Tự động nghỉ giải lao ngắn sau mỗi vài lượt</span>
-                  <span class="checkbox-desc">Chèn quãng nghỉ tự nhiên sau mỗi 3–8 lượt để phá vỡ nhịp tìm kiếm đều đặn kiểu máy.</span>
+                  <span class="checkbox-title"
+                    >Tự động lấy chủ đề hot từ báo chí hôm nay</span
+                  >
+                  <span class="checkbox-desc"
+                    >Tự động cập nhật từ khóa xu hướng và tin mới mỗi ngày từ
+                    Google Trends, VnExpress, Tuổi Trẻ, Dân Trí và Google
+                    News.</span
+                  >
                 </span>
               </label>
               <label class="checkbox-card">
-                <input type="checkbox" id="naturalizeQueries" checked>
+                <input type="checkbox" id="runInBackground" checked />
                 <span>
-                  <span class="checkbox-title">Tự nhiên hóa từ khóa tìm kiếm</span>
-                  <span class="checkbox-desc">Rút gọn tiêu đề báo quá dài và biến thể viết hoa/thường giống cách gõ thật.</span>
+                  <span class="checkbox-title"
+                    >Mở tab chạy ngầm (không chuyển sang tab tìm kiếm)</span
+                  >
+                  <span class="checkbox-desc"
+                    >Giữ nguyên tab bạn đang làm việc, không làm gián đoạn thao
+                    tác.</span
+                  >
+                </span>
+              </label>
+              <label class="checkbox-card">
+                <input type="checkbox" id="autoCloseTab" checked />
+                <span>
+                  <span class="checkbox-title"
+                    >Tự động đóng tab sau khi hoàn thành</span
+                  >
+                  <span class="checkbox-desc"
+                    >Đợi lượt tìm kiếm cuối cùng tải xong rồi đóng tab tìm kiếm
+                    gọn gàng.</span
+                  >
                 </span>
               </label>
             </div>
           </div>
-        </div>
-        <button id="save">Lưu Cài đặt chung</button>
-      </div>
-    </div>
-
-    <div id="topics" class="content-section">
-      <div class="section-head">
-        <h1>Tin hot &amp; Chủ đề tùy chỉnh</h1>
-        <p class="section-subtitle">Tự động lấy từ khóa nóng mỗi ngày từ các trang tin uy tín hoặc quản lý danh sách tùy chỉnh của bạn.</p>
-      </div>
-      <div class="card">
-        <div class="form-group">
-          <div class="label-row">
-            <label>Tin nóng hôm nay (Tự động cập nhật)</label>
-            <span id="trendingCountBadge" class="topic-count-badge">0 từ khóa</span>
-          </div>
-          <div id="trendingUpdatedAt" class="trending-meta">Đang tải danh sách tin nóng...</div>
-          <div class="source-grid">
-            <label class="source-pill"><input type="checkbox" name="trendingSource" value="google_trends" checked> Google Trends VN</label>
-            <label class="source-pill"><input type="checkbox" name="trendingSource" value="vnexpress" checked> VnExpress</label>
-            <label class="source-pill"><input type="checkbox" name="trendingSource" value="tuoitre" checked> Tuổi Trẻ</label>
-            <label class="source-pill"><input type="checkbox" name="trendingSource" value="dantri" checked> Dân Trí</label>
-            <label class="source-pill"><input type="checkbox" name="trendingSource" value="google_news" checked> Google News VN</label>
-          </div>
-          <div class="button-row" style="margin-top: 0;">
-            <button id="refreshTrendingBtn" type="button">Cập nhật tin hot ngay</button>
-            <button id="copyTrendingBtn" type="button" class="btn-secondary">Chép vào danh sách tùy chỉnh</button>
-          </div>
-          <ul id="trendingPreviewList" class="trending-list"></ul>
-        </div>
-      </div>
-      <div class="card">
-        <div class="form-group">
-          <div class="label-row">
-            <label for="customTopicsArea">Danh sách chủ đề tùy chỉnh (mỗi chủ đề một dòng):</label>
-            <span id="customTopicsCount" class="topic-count-badge">0 chủ đề</span>
-          </div>
-          <textarea id="customTopicsArea" rows="12"></textarea>
-          <div class="hint">Để trống và lưu nếu muốn dùng kho chủ đề mặc định tích hợp sẵn, hoặc bấm "Nạp 20 chủ đề mẫu" để khôi phục nhanh.</div>
-          <div class="button-row">
-            <button id="saveCustomTopics">Lưu danh sách</button>
-            <button id="loadMockTopics" type="button" class="btn-secondary">Nạp 20 chủ đề mẫu</button>
-          </div>
-        </div>
-        <div class="form-group">
-          <label for="customTopicsFile">Hoặc tải lên danh sách từ tệp (.txt, tối đa 1 MB):</label>
-          <div class="file-upload-box">
-            <input type="file" id="customTopicsFile" accept=".txt">
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Scheduling removed: manual execution only -->
-
-    <div id="logs" class="content-section">
-      <div class="section-head">
-        <h1>Nhật ký hoạt động (7 ngày)</h1>
-        <p class="section-subtitle">Theo dõi các phiên tìm kiếm gần nhất và đặt lại bộ nhớ chủ đề khi cần.</p>
-      </div>
-      <div class="card">
-        <div class="form-group">
-          <label>Danh sách phiên đã chạy (thời gian, số lượt, chủ đề):</label>
-          <div class="logs-table-wrap">
-            <table id="runLogsTable">
-              <thead>
-                <tr>
-                  <th>Thời gian</th>
-                  <th>Số lượt</th>
-                  <th>Chủ đề</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-          <div class="button-row">
-            <button id="clearLogs" class="btn-danger">Xóa nhật ký</button>
-            <button id="resetSeen" class="btn-secondary">Đặt lại chủ đề đã dùng</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div id="about" class="content-section">
-      <div class="section-head">
-        <h1>Giới thiệu &amp; Nhật ký thay đổi</h1>
-        <p class="section-subtitle">Thông tin phiên bản, tác giả và các cập nhật kiến trúc Manifest V3.</p>
-      </div>
-      <div class="card">
-        <div class="about-meta">
-          <div class="meta-tile">
-            <div class="meta-label">Phiên bản</div>
-            <p id="version-display" class="meta-value">Đang tải...</p>
-          </div>
-          <div class="meta-tile">
-            <div class="meta-label">Tác giả</div>
-            <p class="meta-value">duyaivy</p>
-          </div>
-        </div>
-        <div id="updateStatusBox" class="update-box">
-          <div class="update-box-head">
-            <div>
-              <div id="updateStatusTitle" class="update-box-title">Kiểm tra cập nhật</div>
-              <div id="updateStatusDesc" class="update-box-desc">Đang kiểm tra phiên bản mới từ GitHub...</div>
+          <div class="form-group">
+            <label>Chống bị quét · Mô phỏng người dùng thật:</label>
+            <div class="checkbox-group">
+              <label class="checkbox-card">
+                <input type="checkbox" id="antiDetectionEnabled" checked />
+                <span>
+                  <span class="checkbox-title"
+                    >Bật chế độ chống bị quét (Mô phỏng người dùng thật)</span
+                  >
+                  <span class="checkbox-desc"
+                    >Thay vì nhảy URL liên tục, tiện ích tự gõ ô tìm kiếm Bing,
+                    cuộn đọc, di chuột, click ngẫu nhiên kết quả rồi quay lại và
+                    nghỉ giải lao tự nhiên.</span
+                  >
+                </span>
+              </label>
             </div>
-            <button id="checkUpdateBtn" type="button" class="btn-secondary">Kiểm tra cập nhật</button>
+            <div
+              id="stealthSettingsPanel"
+              class="sub-setting"
+              style="display: block"
+            >
+              <label>Mức độ bảo vệ:</label>
+              <div class="radio-group">
+                <label
+                  ><input type="radio" name="stealthLevel" value="light" /> Nhẹ
+                  (Nhanh)</label
+                >
+                <label
+                  ><input
+                    type="radio"
+                    name="stealthLevel"
+                    value="balanced"
+                    checked
+                  />
+                  Cân bằng (Khuyên dùng)</label
+                >
+                <label
+                  ><input type="radio" name="stealthLevel" value="strict" /> An
+                  toàn cao (Chống cooldown)</label
+                >
+              </div>
+              <div
+                id="stealthLevelDetail"
+                class="stealth-detail-box"
+                aria-live="polite"
+              >
+                <div id="stealthDetailTitle" class="stealth-detail-title"></div>
+                <div
+                  id="stealthDetailSummary"
+                  class="stealth-detail-summary"
+                ></div>
+                <ul id="stealthDetailList" class="stealth-detail-list"></ul>
+              </div>
+              <div class="checkbox-group">
+                <label class="checkbox-card">
+                  <input type="checkbox" id="humanTyping" checked />
+                  <span>
+                    <span class="checkbox-title"
+                      >Gõ từng ký tự vào ô tìm kiếm Bing</span
+                    >
+                    <span class="checkbox-desc"
+                      >Gõ trực tiếp vào thanh tìm kiếm với nhịp nhanh/chậm, ngắt
+                      nghỉ suy nghĩ ngẫu nhiên và thỉnh thoảng gõ nhầm rồi xóa
+                      như người thật.</span
+                    >
+                  </span>
+                </label>
+                <label class="checkbox-card">
+                  <input type="checkbox" id="humanScroll" checked />
+                  <span>
+                    <span class="checkbox-title"
+                      >Cuộn chuột đa nhịp, dừng đọc &amp; di chuột</span
+                    >
+                    <span class="checkbox-desc"
+                      >Cuộn trang mượt từng đoạn ngẫu nhiên, thỉnh thoảng cuộn
+                      ngược lên và di chuột qua tiêu đề kết quả.</span
+                    >
+                  </span>
+                </label>
+                <label class="checkbox-card">
+                  <input type="checkbox" id="humanClickResult" checked />
+                  <span>
+                    <span class="checkbox-title"
+                      >Click ngẫu nhiên vào 1 trang kết quả rồi quay lại</span
+                    >
+                    <span class="checkbox-desc"
+                      >Tự chọn ngẫu nhiên kết quả tự nhiên (bỏ qua quảng cáo),
+                      dừng đọc vài giây rồi quay về Bing.</span
+                    >
+                  </span>
+                </label>
+                <label class="checkbox-card">
+                  <input type="checkbox" id="humanMicroBreaks" checked />
+                  <span>
+                    <span class="checkbox-title"
+                      >Tự động nghỉ giải lao ngắn sau mỗi vài lượt</span
+                    >
+                    <span class="checkbox-desc"
+                      >Chèn quãng nghỉ tự nhiên sau mỗi 3–8 lượt để phá vỡ nhịp
+                      tìm kiếm đều đặn kiểu máy.</span
+                    >
+                  </span>
+                </label>
+                <label class="checkbox-card">
+                  <input type="checkbox" id="naturalizeQueries" checked />
+                  <span>
+                    <span class="checkbox-title"
+                      >Tự nhiên hóa từ khóa tìm kiếm</span
+                    >
+                    <span class="checkbox-desc"
+                      >Rút gọn tiêu đề báo quá dài và biến thể viết hoa/thường
+                      giống cách gõ thật.</span
+                    >
+                  </span>
+                </label>
+              </div>
+            </div>
           </div>
-          <ul id="updateNotesList" class="update-notes-list" style="display:none;"></ul>
-          <div id="updateActionRow" class="button-row" style="display:none; margin-top: 12px;">
-            <button id="optionsDownloadUpdateBtn" type="button">Tải bản mới (.zip)</button>
-            <button id="optionsOpenReleaseBtn" type="button" class="btn-secondary">Xem trên GitHub ↗</button>
-          </div>
-          <div id="updateHowToHint" class="hint" style="display:none;">
-            Cách cập nhật: Giải nén file <code>.zip</code> vừa tải <strong>đè lên thư mục <code>Rewards_Helper</code> cũ</strong>, rồi vào <code>chrome://extensions</code> bấm <strong>Tải lại (↻)</strong> (giữ nguyên toàn bộ cài đặt).
-          </div>
+          <button id="save">Lưu Cài đặt chung</button>
         </div>
-        <div class="form-group">
-          <label>Nhật ký thay đổi (Changelog)</label>
-          <ul class="changelog-list">
-            <li><strong>v1.4.0 (Hiện tại — by duyaivy):</strong> Nâng cấp lớn <strong>Chế độ chống bị quét (Mô phỏng người dùng thật)</strong> với 3 mức (<em>Nhẹ</em>, <em>Cân bằng</em>, <em>An toàn cao</em>): gõ từng ký tự trực tiếp vào ô tìm kiếm Bing để Bing tự sinh tham số thật, cuộn chuột đa nhịp &amp; di chuột tự nhiên, click ngẫu nhiên kết quả tự nhiên (bỏ qua quảng cáo) rồi dừng đọc &amp; quay lại, tự nhiên hóa truy vấn dài, và tự động nghỉ giải lao ngắn chống cooldown.</li>
-            <li><strong>v1.3.0:</strong> Đọc trực tiếp dữ liệu Next.js RSC từ <code>rewards.bing.com/earn</code> trên cả Chrome &amp; Edge, tự động báo cáo hoàn thành <strong>Daily Set</strong> &amp; <strong>Keep earning</strong> (có điểm) bằng Next-Action <code>reportActivity</code> ngay trên trang không chuyển hướng link ở Chrome, hiển thị thông báo hướng dẫn bấm thủ công cụ thể kèm nút mở nhanh trên Edge, và tính chuẩn số lượt Desktop theo điểm (3 hoặc 5 điểm/lượt).</li>
-            <li><strong>v1.2.0:</strong> Mở rộng hỗ trợ <strong>Keep earning</strong> (chỉ các thẻ có điểm), <strong>Visual Search Streak</strong> bằng ảnh trực tuyến từ báo RSS VN, và bổ sung script Playwright độc lập (<code>scripts/playwright-rewards.mjs</code>).</li>
-            <li><strong>v1.1.0:</strong> Ưu tiên quét &amp; hoàn thành 3 nhiệm vụ <strong>Daily Set Streak</strong> trên <code>rewards.bing.com/earn</code> trước khi chạy tìm kiếm tự do.</li>
-            <li><strong>v1.0:</strong> Giao diện Warm Minimal lấy cảm hứng từ Microsoft Rewards, đọc trực tiếp tiến độ Desktop Bing search, tự lấy tin hot hằng ngày từ báo chí/Google Trends, mini-app 3 tab, nạp sẵn 20 chủ đề mẫu và bảo mật MV3.</li>
-            <li><strong>v0.1:</strong> Phiên bản nền tảng hỗ trợ tìm kiếm tuần tự, tùy chỉnh chủ đề và delay.</li>
-          </ul>
-        </div>
-        <div class="hint">Giấy phép <strong>MIT</strong> · Phát triển &amp; mở rộng bởi <strong>duyaivy</strong> dựa trên mã nguồn gốc của <strong>minibom4</strong>.</div>
       </div>
-    </div>
 
-    <div id="status"></div>
-  </main>
+      <div id="topics" class="content-section">
+        <div class="section-head">
+          <h1>Tin hot &amp; Chủ đề tùy chỉnh</h1>
+          <p class="section-subtitle">
+            Tự động lấy từ khóa nóng mỗi ngày từ các trang tin uy tín hoặc quản
+            lý danh sách tùy chỉnh của bạn.
+          </p>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <div class="label-row">
+              <label>Tin nóng hôm nay (Tự động cập nhật)</label>
+              <span id="trendingCountBadge" class="topic-count-badge"
+                >0 từ khóa</span
+              >
+            </div>
+            <div id="trendingUpdatedAt" class="trending-meta">
+              Đang tải danh sách tin nóng...
+            </div>
+            <div class="source-grid">
+              <label class="source-pill"
+                ><input
+                  type="checkbox"
+                  name="trendingSource"
+                  value="google_trends"
+                  checked
+                />
+                Google Trends VN</label
+              >
+              <label class="source-pill"
+                ><input
+                  type="checkbox"
+                  name="trendingSource"
+                  value="vnexpress"
+                  checked
+                />
+                VnExpress</label
+              >
+              <label class="source-pill"
+                ><input
+                  type="checkbox"
+                  name="trendingSource"
+                  value="tuoitre"
+                  checked
+                />
+                Tuổi Trẻ</label
+              >
+              <label class="source-pill"
+                ><input
+                  type="checkbox"
+                  name="trendingSource"
+                  value="dantri"
+                  checked
+                />
+                Dân Trí</label
+              >
+              <label class="source-pill"
+                ><input
+                  type="checkbox"
+                  name="trendingSource"
+                  value="google_news"
+                  checked
+                />
+                Google News VN</label
+              >
+            </div>
+            <div class="button-row" style="margin-top: 0">
+              <button id="refreshTrendingBtn" type="button">
+                Cập nhật tin hot ngay
+              </button>
+              <button id="copyTrendingBtn" type="button" class="btn-secondary">
+                Chép vào danh sách tùy chỉnh
+              </button>
+            </div>
+            <ul id="trendingPreviewList" class="trending-list"></ul>
+          </div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <div class="label-row">
+              <label for="customTopicsArea"
+                >Danh sách chủ đề tùy chỉnh (mỗi chủ đề một dòng):</label
+              >
+              <span id="customTopicsCount" class="topic-count-badge"
+                >0 chủ đề</span
+              >
+            </div>
+            <textarea id="customTopicsArea" rows="12"></textarea>
+            <div class="hint">
+              Để trống và lưu nếu muốn dùng kho chủ đề mặc định tích hợp sẵn,
+              hoặc bấm "Nạp 20 chủ đề mẫu" để khôi phục nhanh.
+            </div>
+            <div class="button-row">
+              <button id="saveCustomTopics">Lưu danh sách</button>
+              <button id="loadMockTopics" type="button" class="btn-secondary">
+                Nạp 20 chủ đề mẫu
+              </button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="customTopicsFile"
+              >Hoặc tải lên danh sách từ tệp (.txt, tối đa 1 MB):</label
+            >
+            <div class="file-upload-box">
+              <input type="file" id="customTopicsFile" accept=".txt" />
+            </div>
+          </div>
+        </div>
+      </div>
 
-  <script src="options.js"></script>
-</body>
+      <!-- Scheduling removed: manual execution only -->
+
+      <div id="logs" class="content-section">
+        <div class="section-head">
+          <h1>Nhật ký hoạt động (7 ngày)</h1>
+          <p class="section-subtitle">
+            Theo dõi các phiên tìm kiếm gần nhất và đặt lại bộ nhớ chủ đề khi
+            cần.
+          </p>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label>Danh sách phiên đã chạy (thời gian, số lượt, chủ đề):</label>
+            <div class="logs-table-wrap">
+              <table id="runLogsTable">
+                <thead>
+                  <tr>
+                    <th>Thời gian</th>
+                    <th>Số lượt</th>
+                    <th>Chủ đề</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="button-row">
+              <button id="clearLogs" class="btn-danger">Xóa nhật ký</button>
+              <button id="resetSeen" class="btn-secondary">
+                Đặt lại chủ đề đã dùng
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="about" class="content-section">
+        <div class="section-head">
+          <h1>Giới thiệu &amp; Nhật ký thay đổi</h1>
+          <p class="section-subtitle">
+            Thông tin phiên bản, tác giả và các cập nhật kiến trúc Manifest V3.
+          </p>
+        </div>
+        <div class="card">
+          <div class="about-meta">
+            <div class="meta-tile">
+              <div class="meta-label">Phiên bản</div>
+              <p id="version-display" class="meta-value">Đang tải...</p>
+            </div>
+            <div class="meta-tile">
+              <div class="meta-label">Tác giả</div>
+              <p class="meta-value">duyaivy</p>
+            </div>
+          </div>
+          <div id="updateStatusBox" class="update-box">
+            <div class="update-box-head">
+              <div>
+                <div id="updateStatusTitle" class="update-box-title">
+                  Kiểm tra cập nhật
+                </div>
+                <div id="updateStatusDesc" class="update-box-desc">
+                  Đang kiểm tra phiên bản mới từ GitHub...
+                </div>
+              </div>
+              <button id="checkUpdateBtn" type="button" class="btn-secondary">
+                Kiểm tra cập nhật
+              </button>
+            </div>
+            <ul
+              id="updateNotesList"
+              class="update-notes-list"
+              style="display: none"
+            ></ul>
+            <div
+              id="updateActionRow"
+              class="button-row"
+              style="display: none; margin-top: 12px"
+            >
+              <button id="optionsDownloadUpdateBtn" type="button">
+                Tải bản mới (.zip)
+              </button>
+              <button
+                id="optionsOpenReleaseBtn"
+                type="button"
+                class="btn-secondary"
+              >
+                Xem trên GitHub ↗
+              </button>
+            </div>
+            <div id="updateHowToHint" class="hint" style="display: none">
+              Cách cập nhật: Giải nén file <code>.zip</code> vừa tải
+              <strong>đè lên thư mục <code>Rewards_Helper</code> cũ</strong>,
+              rồi vào <code>chrome://extensions</code> bấm
+              <strong>Tải lại (↻)</strong> (giữ nguyên toàn bộ cài đặt).
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Nhật ký thay đổi (Changelog)</label>
+            <ul class="changelog-list">
+              <li>
+                <strong>v1.4.1 (Hiện tại — by duyaivy):</strong> Nâng cấp lớn
+                <strong>Chế độ chống bị quét (Mô phỏng người dùng thật)</strong>
+                với 3 mức (<em>Nhẹ</em>, <em>Cân bằng</em>,
+                <em>An toàn cao</em>): gõ từng ký tự trực tiếp vào ô tìm kiếm
+                Bing để Bing tự sinh tham số thật, cuộn chuột đa nhịp &amp; di
+                chuột tự nhiên, click ngẫu nhiên kết quả tự nhiên (bỏ qua quảng
+                cáo) rồi dừng đọc &amp; quay lại, tự nhiên hóa truy vấn dài, và
+                tự động nghỉ giải lao ngắn chống cooldown.
+              </li>
+              <li>
+                <strong>v1.3.0:</strong> Đọc trực tiếp dữ liệu Next.js RSC từ
+                <code>rewards.bing.com/earn</code> trên cả Chrome &amp; Edge, tự
+                động báo cáo hoàn thành <strong>Daily Set</strong> &amp;
+                <strong>Keep earning</strong> (có điểm) bằng Next-Action
+                <code>reportActivity</code> ngay trên trang không chuyển hướng
+                link ở Chrome, hiển thị thông báo hướng dẫn bấm thủ công cụ thể
+                kèm nút mở nhanh trên Edge, và tính chuẩn số lượt Desktop theo
+                điểm (3 hoặc 5 điểm/lượt).
+              </li>
+              <li>
+                <strong>v1.2.0:</strong> Mở rộng hỗ trợ
+                <strong>Keep earning</strong> (chỉ các thẻ có điểm),
+                <strong>Visual Search Streak</strong> bằng ảnh trực tuyến từ báo
+                RSS VN, và bổ sung script Playwright độc lập
+                (<code>scripts/playwright-rewards.mjs</code>).
+              </li>
+              <li>
+                <strong>v1.1.0:</strong> Ưu tiên quét &amp; hoàn thành 3 nhiệm
+                vụ <strong>Daily Set Streak</strong> trên
+                <code>rewards.bing.com/earn</code> trước khi chạy tìm kiếm tự
+                do.
+              </li>
+              <li>
+                <strong>v1.0:</strong> Giao diện Warm Minimal lấy cảm hứng từ
+                Microsoft Rewards, đọc trực tiếp tiến độ Desktop Bing search, tự
+                lấy tin hot hằng ngày từ báo chí/Google Trends, mini-app 3 tab,
+                nạp sẵn 20 chủ đề mẫu và bảo mật MV3.
+              </li>
+              <li>
+                <strong>v0.1:</strong> Phiên bản nền tảng hỗ trợ tìm kiếm tuần
+                tự, tùy chỉnh chủ đề và delay.
+              </li>
+            </ul>
+          </div>
+          <div class="hint">
+            Giấy phép <strong>MIT</strong> · Phát triển &amp; mở rộng bởi
+            <strong>duyaivy</strong> dựa trên mã nguồn gốc của
+            <strong>minibom4</strong>.
+          </div>
+        </div>
+      </div>
+
+      <div id="status"></div>
+    </main>
+
+    <script src="options.js"></script>
+  </body>
 </html>

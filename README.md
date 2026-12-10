@@ -8,8 +8,8 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 
 ### 3-Tab Popup Mini-App (`380px`)
 
-| Control (`Điều khiển`) | Settings (`Tùy chọn`) | Hot Topics (`Tin hot & Chủ đề`) |
-| :---: | :---: | :---: |
+|                                                                              Control (`Điều khiển`)                                                                              |                                                                                Settings (`Tùy chọn`)                                                                                |                                                   Hot Topics (`Tin hot & Chủ đề`)                                                   |
+| :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :---------------------------------------------------------------------------------------------------------------------------------: |
 | <img src="docs/screenshots/popup-control.png" alt="Popup Control Tab showing Desktop Bing search 87/90, Daily Set Streak, Keep earning, and Visual Search status" width="260" /> | <img src="docs/screenshots/popup-settings.png" alt="Popup Settings Tab showing Auto Desktop, Random Delay 5-20s, Daily Set, Keep earning, and Visual Search toggles" width="260" /> | <img src="docs/screenshots/popup-topics.png" alt="Popup Topics Tab showing Vietnamese RSS sources and custom topics" width="260" /> |
 
 ### Full Left-Sidebar Dashboard (`options.html`)
@@ -18,7 +18,7 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 
 ## ✨ Key Features
 
-- **Anti-Detection · Human Behavior Simulation Engine (v1.4.0, Enabled by Default):**
+- **Anti-Detection · Human Behavior Simulation Engine (v1.4.1, Enabled by Default):**
   - **3 Protection Levels (`light`, `balanced`, `strict`)** + granular toggles in Dashboard (`antiDetectionEnabled`, `stealthLevel`, `humanTyping`, `humanScroll`, `humanClickResult`, `humanMicroBreaks`, `naturalizeQueries`).
   - **Real Search Box Typing (`#sb_form_q`):** Types queries character-by-character directly into Bing's search box (with background-tab throttling protection and clean URL fallback) so Bing itself generates authentic `cvid`, `FORM`, `qs`, `pq`, and `Referer` values.
   - **Organic On-Page Reading & Result Clicks:** Performs initial reading pauses, multi-step smooth scrolling (`wheel` events), occasional scroll-back-up, pointer hovers over results, and randomly clicks a non-ad organic result (`#b_results li.b_algo h2 a`), dwells naturally on the page, and returns cleanly to Bing.
@@ -63,7 +63,7 @@ A lightweight Chrome / Edge browser extension (Manifest V3) + optional standalon
 
 ## 📖 Usage Guide
 
-*(Note: The extension UI is in Vietnamese.)*
+_(Note: The extension UI is in Vietnamese.)_
 
 1. **All-in-One 3-Tab Popup Mini-App (`380px`):**
    - **Tab 1 (`Điều khiển`):** Shows **Desktop Bing search** (`pointProgress/pointProgressMax`, `↻` live check button), **Daily Set Streak** (`completed/total` + 3-task checklist), compact **Keep earning** & **Visual Search** status cards, live phase progress, and the single **Bắt đầu** button.
