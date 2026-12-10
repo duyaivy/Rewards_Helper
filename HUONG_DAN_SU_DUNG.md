@@ -81,9 +81,8 @@ Tài liệu này viết gọn, dễ hiểu, **không cần biết kỹ thuật h
 
 ## 🔄 Phần 4: Cách cập nhật khi có phiên bản mới
 
-1. Tải file `.zip` phiên bản mới nhất về máy.
-2. Giải nén **đè vào đúng thư mục `Rewards_Helper` cũ**.
-3. Mở lại `chrome://extensions` (hoặc `edge://extensions`), tìm **Rewards Helper** và bấm nút **Tải lại (`↻`)**.
+- **Cách nhanh nhất (1-click):** Mở thư mục `Rewards_Helper` và nhấp đúp chạy file **`update.bat`** (Windows) hoặc **`update.command`** (macOS) để tự tải và ghi đè bản mới, sau đó mở `chrome://extensions` (hoặc `edge://extensions`) bấm **Tải lại (`↻`)**.
+- **Cách thủ công:** Tải file `.zip` phiên bản mới nhất về máy, giải nén **đè vào đúng thư mục `Rewards_Helper` cũ**, rồi bấm **Tải lại (`↻`)** trên thẻ **Rewards Helper**.
 
 ---
 

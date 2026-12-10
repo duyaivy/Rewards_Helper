@@ -18,6 +18,8 @@ export const RUNTIME_FILES = [
   'options.html',
   'options.js',
   'topics.json',
+  'update.bat',
+  'update.command',
   'LICENSE',
 ];
 export const RUNTIME_DIRS = ['icons'];
@@ -100,6 +102,11 @@ export function buildZip(outputPath) {
     'import os, sys, zipfile',
     'out_path = sys.argv[1]',
     'items = sys.argv[2:]',
+    'def add_file(zf, src, arcname):',
+    '    info = zipfile.ZipInfo.from_file(src, arcname)',
+    '    info.compress_type = zipfile.ZIP_DEFLATED',
+    '    with open(src, "rb") as fp:',
+    '        zf.writestr(info, fp.read())',
     'with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:',
     '    for item in items:',
     '        if os.path.isdir(item):',
@@ -107,9 +114,9 @@ export function buildZip(outputPath) {
     '                for f in sorted(files):',
     '                    if f == ".DS_Store": continue',
     '                    full = os.path.join(root, f)',
-    '                    zf.write(full, os.path.relpath(full, "."))',
+    '                    add_file(zf, full, os.path.relpath(full, "."))',
     '        else:',
-    '            zf.write(item, item)',
+    '            add_file(zf, item, item)',
   ].join('\n');
 
   execFileSync('python3', ['-I', '-c', pyScript, outputPath, ...entries], {

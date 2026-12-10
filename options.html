@@ -1258,6 +1258,13 @@
                 Tải bản mới (.zip)
               </button>
               <button
+                id="optionsOpenExtensionsBtn"
+                type="button"
+                class="btn-secondary"
+              >
+                Mở Extensions ↗
+              </button>
+              <button
                 id="optionsOpenReleaseBtn"
                 type="button"
                 class="btn-secondary"
@@ -1266,9 +1273,13 @@
               </button>
             </div>
             <div id="updateHowToHint" class="hint" style="display: none">
-              Cách cập nhật: Giải nén file <code>.zip</code> vừa tải
+              Cách cập nhật nhanh: mở thư mục <code>Rewards_Helper</code> và
+              chạy <strong><code>update.bat</code></strong> (Windows) hoặc
+              <strong><code>update.command</code></strong> (macOS) để tự tải
+              &amp; ghi đè, hoặc tải file <code>.zip</code> giải nén
               <strong>đè lên thư mục <code>Rewards_Helper</code> cũ</strong>,
-              rồi vào <code>chrome://extensions</code> bấm
+              rồi vào <code>chrome://extensions</code> (hoặc
+              <code>edge://extensions</code>) bấm
               <strong>Tải lại (↻)</strong> (giữ nguyên toàn bộ cài đặt).
             </div>
           </div>
@@ -1343,6 +1354,7 @@
       <div id="status"></div>
     </main>
 
+    <script src="update-utils.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

@@ -132,6 +132,7 @@ const UI = {
       updateNotesList: document.getElementById('updateNotesList'),
       updateActionRow: document.getElementById('updateActionRow'),
       optionsDownloadUpdateBtn: document.getElementById('optionsDownloadUpdateBtn'),
+      optionsOpenExtensionsBtn: document.getElementById('optionsOpenExtensionsBtn'),
       optionsOpenReleaseBtn: document.getElementById('optionsOpenReleaseBtn'),
       updateHowToHint: document.getElementById('updateHowToHint'),
     };
@@ -727,6 +728,15 @@ const App = {
       UI.elements.optionsDownloadUpdateBtn.addEventListener('click', () => {
         const url = this.lastUpdateStatus && (this.lastUpdateStatus.downloadUrl || this.lastUpdateStatus.releaseUrl);
         if (url) chrome.tabs.create({ url, active: true });
+      });
+    }
+    if (UI.elements.optionsOpenExtensionsBtn) {
+      UI.elements.optionsOpenExtensionsBtn.addEventListener('click', () => {
+        const extId = chrome.runtime && chrome.runtime.id;
+        const url = typeof RewardsUpdateUtils !== 'undefined'
+          ? RewardsUpdateUtils.getExtensionsManageUrl(IS_EDGE, extId)
+          : (IS_EDGE ? 'edge://extensions/' : 'chrome://extensions/');
+        chrome.tabs.create({ url, active: true });
       });
     }
     if (UI.elements.optionsOpenReleaseBtn) {

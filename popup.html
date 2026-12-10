@@ -660,14 +660,20 @@
     }
     .update-banner {
       display: none;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      padding: 9px 11px;
       margin-bottom: 10px;
       background: #FFF7ED;
       border: 1px solid #FED7AA;
       border-radius: 12px;
+    }
+    .update-banner-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
     }
     .update-banner.critical {
       background: #FEF2F2;
@@ -698,8 +704,8 @@
     .update-banner-actions {
       display: flex;
       align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
+      flex-wrap: wrap;
+      gap: 5px;
     }
     .update-btn-primary, .update-btn-ghost, .update-btn-close {
       font-family: inherit;
@@ -765,14 +771,17 @@
 
     <section id="tab-run" class="tab-panel active">
       <div id="updateBanner" class="update-banner" role="status" aria-live="polite">
-        <div class="update-banner-main">
-          <span id="updateBannerTitle" class="update-banner-title"></span>
-          <span id="updateBannerSub" class="update-banner-sub"></span>
+        <div class="update-banner-top">
+          <div class="update-banner-main">
+            <span id="updateBannerTitle" class="update-banner-title"></span>
+            <span id="updateBannerSub" class="update-banner-sub"></span>
+          </div>
+          <button id="updateDismissBtn" type="button" class="update-btn-close" title="Ẩn thông báo bản này" aria-label="Ẩn thông báo cập nhật">×</button>
         </div>
         <div class="update-banner-actions">
           <button id="updateDownloadBtn" type="button" class="update-btn-primary">Tải ZIP</button>
+          <button id="updateOpenExtensionsBtn" type="button" class="update-btn-ghost" title="Mở thẻ Rewards Helper trong trình quản lý Extension để xem thư mục cài đặt và bấm Tải lại (↻)">Mở Extensions ↗</button>
           <button id="updateDetailBtn" type="button" class="update-btn-ghost">Chi tiết</button>
-          <button id="updateDismissBtn" type="button" class="update-btn-close" title="Ẩn thông báo bản này" aria-label="Ẩn thông báo cập nhật">×</button>
         </div>
       </div>
 
@@ -968,6 +977,7 @@
     </section>
   </div>
 
+  <script src="update-utils.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

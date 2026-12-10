@@ -73,8 +73,8 @@ Chỉ mất khoảng **1 phút** để cài xong:
 
 ### Cách cập nhật khi có phiên bản mới
 
-1. Tải file ZIP bản mới về và giải nén **đè lên thư mục `Rewards_Helper` cũ**.
-2. Vào lại `chrome://extensions` (hoặc `edge://extensions`) và bấm nút **Tải lại (`↻`)** trên thẻ **Rewards Helper**.
+- **Cách nhanh (1-click):** Mở thư mục `Rewards_Helper` và chạy **`update.bat`** (Windows) hoặc **`update.command`** (macOS) để tự tải & ghi đè bản mới, sau đó vào `chrome://extensions` (hoặc `edge://extensions`) bấm **Tải lại (`↻`)**.
+- **Cách thủ công:** Tải file ZIP bản mới về, giải nén **đè lên thư mục `Rewards_Helper` cũ** rồi bấm **Tải lại (`↻`)** trên thẻ **Rewards Helper**.
 
 ---
 

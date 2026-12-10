@@ -10,7 +10,8 @@ Tài liệu này hướng dẫn quy trình **In-app Update Notifier + GitHub Rel
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`version.json`](version.json)                                   | File khai báo phiên bản mới nhất trên nhánh `main` (extension đọc qua `raw.githubusercontent.com` để tránh giới hạn 60 req/giờ của GitHub API).                                          |
 | [`update-utils.js`](update-utils.js)                             | So sánh SemVer, kiểm tra an toàn URL GitHub (`https://github.com/duyaivy/Rewards_Helper/...`) và chuẩn hóa dữ liệu cập nhật.                                                             |
-| [`background.js`](background.js)                                 | Tải `version.json` khi người dùng mở Popup/Dashboard, lưu cache **12 giờ** trong `chrome.storage.local` (`updateStatusCache`) và ghi nhớ phiên bản đã bỏ qua (`dismissedUpdateVersion`). |
+| [`background.js`](background.js)                                 | Tải `version.json` khi người dùng mở Popup/Dashboard, lưu cache **5 phút** trong `chrome.storage.local` (`updateStatusCache`), tự xóa cache khi cài/reload, và ghi nhớ phiên bản đã bỏ qua (`dismissedUpdateVersion`). |
+| [`update.bat`](update.bat) / [`update.command`](update.command) | Script cập nhật **1-click** kèm sẵn trong thư mục extension (tự tải `.zip` mới nhất từ GitHub Releases và giải nén ghi đè vào thư mục hiện tại). |
 | [`popup.html`](popup.html) / [`popup.js`](popup.js)              | Hiện banner thông báo ở tab **Điều khiển** khi có bản mới (`Tải ZIP`, `Chi tiết`, `×`). Nếu `critical: true`, nút `×` sẽ ẩn để tránh bỏ sót bản vá quan trọng.                           |
 | [`options.html`](options.html) / [`options.js`](options.js)      | Mục **Kiểm tra cập nhật** trong tab **Giới thiệu** (kèm badge `Mới` trên thanh menu trái, danh sách thay đổi và nút kiểm tra thủ công).                                                  |
 | [`scripts/package-extension.mjs`](scripts/package-extension.mjs) | Kiểm tra khớp version giữa `manifest.json`, `version.json`, tag release và đóng gói các file runtime vào file `.zip` phẳng (không bọc thư mục con).                                      |
@@ -94,6 +95,6 @@ Kiểm tra tab **Actions** trên GitHub — sau khoảng 20–30 giây, bản ph
 ## 5. Trải nghiệm cập nhật phía người dùng cuối
 
 1. Khi mở Popup (hoặc Dashboard), nếu có bản mới hơn, tiện ích hiện thông báo **Có bản mới vX.Y.Z**.
-2. Người dùng bấm **Tải ZIP** để tải `Rewards_Helper-vX.Y.Z.zip`.
-3. Giải nén **đè trực tiếp lên thư mục `Rewards_Helper` cũ** (nhờ file `.zip` đã bỏ thư mục bọc ngoài).
+2. **Cách 1-click (Khuyên dùng):** Mở thư mục `Rewards_Helper` và nhấp đúp chạy **`update.bat`** (Windows) hoặc **`update.command`** (macOS) để script tự tải `.zip` mới nhất và giải nén ghi đè vào đúng thư mục hiện tại.
+3. **Cách thủ công:** Bấm **Tải ZIP** trên banner để tải `Rewards_Helper-vX.Y.Z.zip` và giải nén **đè trực tiếp lên thư mục `Rewards_Helper` cũ** (nhờ file `.zip` đã bỏ thư mục bọc ngoài).
 4. Vào `chrome://extensions` (hoặc `edge://extensions`) và bấm **Tải lại (`↻`)** — toàn bộ cài đặt, chủ đề và nhật ký cũ vẫn được giữ nguyên.

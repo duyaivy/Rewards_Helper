@@ -5908,6 +5908,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 if (chrome.runtime.onInstalled) {
   chrome.runtime.onInstalled.addListener(() => {
     ensureDefaultCustomTopicsSeeded().catch(() => {});
+    if (chrome.storage && chrome.storage.local && typeof chrome.storage.local.remove === 'function') {
+      chrome.storage.local.remove(UPDATE_CACHE_KEY).catch(() => {});
+    }
   });
 }
 

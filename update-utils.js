@@ -5,7 +5,7 @@
     "https://raw.githubusercontent.com/duyaivy/Rewards_Helper/main/version.json";
   const UPDATE_RELEASES_URL =
     "https://github.com/duyaivy/Rewards_Helper/releases/latest";
-  const UPDATE_CHECK_TTL_MS = 12 * 60 * 60 * 1000;
+  const UPDATE_CHECK_TTL_MS = 5 * 60 * 1000;
   const ALLOWED_REPO_PREFIX = "/duyaivy/Rewards_Helper/";
 
   function stripVersionPrefix(version) {
@@ -134,6 +134,15 @@
     return Object.assign({}, status, { isDismissed });
   }
 
+  /**
+   * Builds the browser's extensions management URL pointing directly to this extension when ID is known.
+   */
+  function getExtensionsManageUrl(isEdge, extensionId) {
+    const base = isEdge ? "edge://extensions/" : "chrome://extensions/";
+    const cleanId = String(extensionId ?? "").trim();
+    return cleanId ? `${base}?id=${encodeURIComponent(cleanId)}` : base;
+  }
+
   const exported = {
     UPDATE_MANIFEST_URL,
     UPDATE_RELEASES_URL,
@@ -143,6 +152,7 @@
     sanitizeGitHubReleaseUrl,
     normalizeUpdateManifest,
     applyDismissState,
+    getExtensionsManageUrl,
   };
 
   root.RewardsUpdateUtils = exported;

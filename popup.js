@@ -129,6 +129,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const updateBannerTitle = document.getElementById('updateBannerTitle');
   const updateBannerSub = document.getElementById('updateBannerSub');
   const updateDownloadBtn = document.getElementById('updateDownloadBtn');
+  const updateOpenExtensionsBtn = document.getElementById('updateOpenExtensionsBtn');
   const updateDetailBtn = document.getElementById('updateDetailBtn');
   const updateDismissBtn = document.getElementById('updateDismissBtn');
 
@@ -774,6 +775,16 @@ document.addEventListener('DOMContentLoaded', () => {
       if (targetUrl) {
         chrome.tabs.create({ url: targetUrl, active: true });
       }
+    });
+  }
+
+  if (updateOpenExtensionsBtn) {
+    updateOpenExtensionsBtn.addEventListener('click', () => {
+      const extId = chrome.runtime && chrome.runtime.id;
+      const targetUrl = typeof RewardsUpdateUtils !== 'undefined'
+        ? RewardsUpdateUtils.getExtensionsManageUrl(IS_EDGE, extId)
+        : (IS_EDGE ? 'edge://extensions/' : 'chrome://extensions/');
+      chrome.tabs.create({ url: targetUrl, active: true });
     });
   }
 

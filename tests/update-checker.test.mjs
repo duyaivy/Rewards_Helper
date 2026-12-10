@@ -92,6 +92,7 @@ function createBackgroundHarness({ installedVersion = '1.4.0', fetchImpl }) {
   const localStore = {};
   const sessionStore = {};
   const listeners = [];
+  const installedListeners = [];
 
   const mockChrome = {
     runtime: {
@@ -103,7 +104,11 @@ function createBackgroundHarness({ installedVersion = '1.4.0', fetchImpl }) {
           listeners.push(fn);
         },
       },
-      onInstalled: { addListener() {} },
+      onInstalled: {
+        addListener(fn) {
+          installedListeners.push(fn);
+        },
+      },
       onStartup: { addListener() {} },
       sendMessage: () => Promise.resolve(),
     },
@@ -210,6 +215,9 @@ function createBackgroundHarness({ installedVersion = '1.4.0', fetchImpl }) {
     setInstalledVersion(v) {
       installedVersion = v;
     },
+    fireInstalled() {
+      for (const fn of installedListeners) fn({ reason: 'update' });
+    },
   };
 }
 
@@ -308,6 +316,7 @@ test('popup and options HTML contain all DOM IDs referenced by update UI code', 
     'updateBannerTitle',
     'updateBannerSub',
     'updateDownloadBtn',
+    'updateOpenExtensionsBtn',
     'updateDetailBtn',
     'updateDismissBtn',
   ]) {
@@ -324,6 +333,7 @@ test('popup and options HTML contain all DOM IDs referenced by update UI code', 
     'updateNotesList',
     'updateActionRow',
     'optionsDownloadUpdateBtn',
+    'optionsOpenExtensionsBtn',
     'optionsOpenReleaseBtn',
     'updateHowToHint',
   ]) {
@@ -360,6 +370,8 @@ test('manifest.json, version.json, and package-extension.mjs produce a clean fla
     assert.ok(listed.includes('manifest.json'), 'zip root must contain manifest.json');
     assert.ok(listed.includes('update-utils.js'), 'zip root must contain update-utils.js');
     assert.ok(listed.includes('background.js'), 'zip root must contain background.js');
+    assert.ok(listed.includes('update.bat'), 'zip root must contain update.bat');
+    assert.ok(listed.includes('update.command'), 'zip root must contain update.command');
     assert.ok(listed.some((entry) => entry.startsWith('icons/')), 'zip must contain icons/');
     assert.ok(!listed.some((entry) => entry.startsWith('tests/')), 'zip must exclude tests/');
     assert.ok(!listed.some((entry) => entry.startsWith('scripts/')), 'zip must exclude scripts/');
@@ -489,7 +501,7 @@ test('popup.js renders update banner, handles download/detail/dismiss, and respe
     'popupTrendingBadge', 'popupTrendingList', 'popupCustomTopicsArea',
     'popupCustomCount', 'popupSaveTopicsBtn', 'popupLoadMockBtn',
     'updateBanner', 'updateBannerTitle', 'updateBannerSub',
-    'updateDownloadBtn', 'updateDetailBtn', 'updateDismissBtn',
+    'updateDownloadBtn', 'updateOpenExtensionsBtn', 'updateDetailBtn', 'updateDismissBtn',
   ]);
 
   const openedTabs = [];
@@ -510,6 +522,7 @@ test('popup.js renders update banner, handles download/detail/dismiss, and respe
     console: { log() {}, warn() {}, error() {} },
     document: dom.document,
     navigator: { userAgent: 'Chrome/130.0.0.0' },
+    RewardsUpdateUtils: UpdateUtils,
     setTimeout,
     clearTimeout,
     setInterval: () => 1,
@@ -527,6 +540,7 @@ test('popup.js renders update banner, handles download/detail/dismiss, and respe
       },
       runtime: {
         lastError: null,
+        id: 'abcdefghijklmnopabcdefghijklmnop',
         getManifest: () => ({ version: '1.4.2' }),
         getURL: (p) => `chrome-extension://id/${p}`,
         onMessage: { addListener() {} },
@@ -554,8 +568,11 @@ test('popup.js renders update banner, handles download/detail/dismiss, and respe
   dom.elements.get('updateDownloadBtn').dispatch('click');
   assert.equal(openedTabs[0].url, updateResponse.downloadUrl);
 
+  dom.elements.get('updateOpenExtensionsBtn').dispatch('click');
+  assert.equal(openedTabs[1].url, 'chrome://extensions/?id=abcdefghijklmnopabcdefghijklmnop');
+
   dom.elements.get('updateDetailBtn').dispatch('click');
-  assert.equal(openedTabs[1].url, 'chrome-extension://id/options.html#about');
+  assert.equal(openedTabs[2].url, 'chrome-extension://id/options.html#about');
 
   dom.elements.get('updateDismissBtn').dispatch('click');
   assert.equal(banner.style.display, 'none');
@@ -575,7 +592,7 @@ test('options.js handles #about hash navigation and renders update notes safely'
     'runLogsTbody', 'clearLogs', 'resetSeen', 'edgeManualBanner', 'optionsOpenEarnBtn',
     'aboutUpdateBadge', 'updateStatusBox', 'updateStatusTitle', 'updateStatusDesc',
     'checkUpdateBtn', 'updateNotesList', 'updateActionRow', 'optionsDownloadUpdateBtn',
-    'optionsOpenReleaseBtn', 'updateHowToHint', 'navAboutLink',
+    'optionsOpenExtensionsBtn', 'optionsOpenReleaseBtn', 'updateHowToHint', 'navAboutLink',
   ]);
   dom.elements.get('navAboutLink').setAttribute('data-section', 'about');
 
@@ -584,6 +601,7 @@ test('options.js handles #about hash navigation and renders update notes safely'
     console: { log() {}, warn() {}, error() {} },
     document: dom.document,
     navigator: { userAgent: 'Chrome/130.0.0.0' },
+    RewardsUpdateUtils: UpdateUtils,
     window: { location: { hash: '#about' } },
     requestAnimationFrame: (fn) => fn(),
     FileReader: function FileReader() {},
@@ -601,6 +619,7 @@ test('options.js handles #about hash navigation and renders update notes safely'
       tabs: { create: (opts) => openedTabs.push(opts) },
       runtime: {
         lastError: null,
+        id: 'edgeextedgeextedgeextedgeextedge',
         getManifest: () => ({ version: '1.4.0' }),
         sendMessage: (msg, cb) => {
           if (msg.action === 'checkForUpdate' && cb) {
@@ -641,7 +660,162 @@ test('options.js handles #about hash navigation and renders update notes safely'
     openedTabs[0].url,
     'https://github.com/duyaivy/Rewards_Helper/releases/download/v1.4.3/Rewards_Helper-v1.4.3.zip'
   );
+  dom.elements.get('optionsOpenExtensionsBtn').dispatch('click');
+  assert.equal(openedTabs[1].url, 'chrome://extensions/?id=edgeextedgeextedgeextedgeextedge');
   dom.elements.get('optionsOpenReleaseBtn').dispatch('click');
-  assert.equal(openedTabs[1].url, 'https://github.com/duyaivy/Rewards_Helper/releases/tag/v1.4.3');
+  assert.equal(openedTabs[2].url, 'https://github.com/duyaivy/Rewards_Helper/releases/tag/v1.4.3');
+});
+
+test('getExtensionsManageUrl builds browser-specific URLs for Chrome and Edge', () => {
+  assert.equal(
+    UpdateUtils.getExtensionsManageUrl(false, 'abc123'),
+    'chrome://extensions/?id=abc123'
+  );
+  assert.equal(
+    UpdateUtils.getExtensionsManageUrl(true, 'abc123'),
+    'edge://extensions/?id=abc123'
+  );
+  assert.equal(UpdateUtils.getExtensionsManageUrl(false, ''), 'chrome://extensions/');
+  assert.equal(UpdateUtils.getExtensionsManageUrl(true, null), 'edge://extensions/');
+});
+
+test('UPDATE_CHECK_TTL_MS is 5 minutes and onInstalled clears stale updateStatusCache', async () => {
+  assert.equal(UpdateUtils.UPDATE_CHECK_TTL_MS, 5 * 60 * 1000);
+
+  let fetchCount = 0;
+  let remoteVersion = '1.4.1';
+  const harness = createBackgroundHarness({
+    installedVersion: '1.4.1',
+    fetchImpl: async (url) => {
+      if (String(url).includes('topics.json')) {
+        return { ok: true, json: async () => ({ default: [] }) };
+      }
+      fetchCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          version: remoteVersion,
+          downloadUrl: `https://github.com/duyaivy/Rewards_Helper/releases/download/v${remoteVersion}/Rewards_Helper-v${remoteVersion}.zip`,
+          releaseUrl: `https://github.com/duyaivy/Rewards_Helper/releases/tag/v${remoteVersion}`,
+        }),
+      };
+    },
+  });
+
+  const first = await harness.dispatchMessage({ action: 'checkForUpdate', force: false });
+  assert.equal(first.hasUpdate, false);
+  assert.equal(fetchCount, 1);
+
+  // Within 5m TTL, normally cached
+  remoteVersion = '1.4.2';
+  const cached = await harness.dispatchMessage({ action: 'checkForUpdate', force: false });
+  assert.equal(cached.fromCache, true);
+  assert.equal(cached.hasUpdate, false);
+
+  // Reloading / reinstalling extension triggers onInstalled and clears cache
+  harness.fireInstalled();
+  await new Promise((r) => setTimeout(r, 10));
+  const afterReload = await harness.dispatchMessage({ action: 'checkForUpdate', force: false });
+  assert.equal(afterReload.fromCache, false);
+  assert.equal(afterReload.hasUpdate, true);
+  assert.equal(afterReload.latestVersion, '1.4.2');
+  assert.equal(fetchCount, 2);
+});
+
+test('update.bat uses CRLF, no UTF-8 BOM, delayed expansion, and official GitHub URL validation', () => {
+  const raw = fs.readFileSync(path.join(ROOT_DIR, 'update.bat'));
+  assert.notEqual(raw[0], 0xef, 'update.bat must not start with UTF-8 BOM');
+  const text = raw.toString('utf8');
+  assert.ok(text.includes('\r\n'), 'update.bat must use CRLF line endings');
+  assert.ok(text.includes('setlocal EnableDelayedExpansion'), 'update.bat must enable delayed expansion');
+  assert.ok(
+    text.includes("StartsWith('https://github.com/duyaivy/Rewards_Helper/')"),
+    'update.bat must validate official GitHub download URL'
+  );
+});
+
+test('update.command upgrades local extension folder end-to-end, skips up-to-date, and blocks untrusted URLs', () => {
+  const commandPath = path.join(ROOT_DIR, 'update.command');
+  const mode = fs.statSync(commandPath).mode & 0o777;
+  assert.ok((mode & 0o111) !== 0, 'update.command must be executable');
+  execFileSync('bash', ['-n', commandPath]);
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-cmd-test-'));
+  try {
+    const binDir = path.join(tmpRoot, 'bin');
+    const extDir = path.join(tmpRoot, 'ext');
+    const serverDir = path.join(tmpRoot, 'server');
+    fs.mkdirSync(binDir);
+    fs.mkdirSync(extDir);
+    fs.mkdirSync(serverDir);
+
+    // Build a real zip from current repo
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'manifest.json'), 'utf8'));
+    const zipPath = path.join(serverDir, `Rewards_Helper-v${manifest.version}.zip`);
+    PackageHelper.buildZip(zipPath);
+
+    // Seed extDir as older v1.4.0 with current update.command
+    fs.copyFileSync(commandPath, path.join(extDir, 'update.command'));
+    fs.chmodSync(path.join(extDir, 'update.command'), 0o755);
+    fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify({ ...manifest, version: '1.4.0' }, null, 2));
+
+    const versionPayload = {
+      version: manifest.version,
+      downloadUrl: `https://github.com/duyaivy/Rewards_Helper/releases/download/v${manifest.version}/Rewards_Helper-v${manifest.version}.zip`,
+    };
+    fs.writeFileSync(path.join(serverDir, 'version.json'), JSON.stringify(versionPayload));
+
+    // Stub curl on PATH so we test the real update.command script with zero network flakiness
+    const stubCurl = path.join(binDir, 'curl');
+    fs.writeFileSync(
+      stubCurl,
+      [
+        '#!/bin/bash',
+        'out=""',
+        'url=""',
+        'while [[ $# -gt 0 ]]; do',
+        '  case "$1" in',
+        '    -o) out="$2"; shift 2 ;;',
+        '    --connect-timeout|--max-time) shift 2 ;;',
+        '    -*) shift ;;',
+        '    *) url="$1"; shift ;;',
+        '  esac',
+        'done',
+        `if [[ "$url" == */version.json ]]; then cp "${path.join(serverDir, 'version.json')}" "$out"; exit 0; fi`,
+        `if [[ "$url" == *.zip ]]; then cp "${zipPath}" "$out"; exit 0; fi`,
+        'exit 1',
+      ].join('\n')
+    );
+    fs.chmodSync(stubCurl, 0o755);
+
+    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+
+    // 1. Upgrade from 1.4.0 -> current manifest.version
+    const out1 = execFileSync(path.join(extDir, 'update.command'), ['--no-pause'], { env, encoding: 'utf8' });
+    assert.match(out1, /\[Thành công\] Đã cập nhật/);
+    const upgradedManifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+    assert.equal(upgradedManifest.version, manifest.version);
+    assert.ok(fs.existsSync(path.join(extDir, 'update.bat')));
+    assert.ok((fs.statSync(path.join(extDir, 'update.command')).mode & 0o111) !== 0);
+
+    // 2. Re-running when already up-to-date exits cleanly without downloading
+    const out2 = execFileSync(path.join(extDir, 'update.command'), ['--no-pause'], { env, encoding: 'utf8' });
+    assert.match(out2, /Bạn đang dùng phiên bản mới nhất/);
+
+    // 3. Untrusted downloadUrl must be rejected before download/overwrite
+    fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify({ ...manifest, version: '1.4.0' }, null, 2));
+    fs.writeFileSync(
+      path.join(serverDir, 'version.json'),
+      JSON.stringify({ version: '9.9.9', downloadUrl: 'https://evil.example.com/Rewards_Helper.zip' })
+    );
+    assert.throws(() => {
+      execFileSync(path.join(extDir, 'update.command'), ['--no-pause'], { env, stdio: 'pipe' });
+    });
+    const stillOld = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+    assert.equal(stillOld.version, '1.4.0');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });
 
