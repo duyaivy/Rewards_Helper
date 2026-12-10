@@ -1,0 +1,71 @@
+name: Release Extension
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run syntax and automated tests
+        run: |
+          node --check background.js
+          node --check update-utils.js
+          node --check popup.js
+          node --check options.js
+          node --check scripts/package-extension.mjs
+          node --test tests/*.test.mjs
+
+      - name: Package extension ZIP
+        run: node scripts/package-extension.mjs --tag "${GITHUB_REF_NAME}"
+
+      - name: Generate release notes from version.json
+        id: notes
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync("version.json", "utf8"));
+            const notes = Array.isArray(data.notes) && data.notes.length
+              ? data.notes.map((n) => `- ${n}`).join("\n")
+              : "- Cập nhật và cải thiện hiệu năng.";
+            const body = [
+              `## Rewards Helper v${data.version}`,
+              "",
+              notes,
+              "",
+              "### Cách cập nhật nhanh",
+              "1. Tải file `Rewards_Helper-v" + data.version + ".zip` bên dưới.",
+              "2. Giải nén **đè lên thư mục `Rewards_Helper` cũ** trên máy.",
+              "3. Mở `chrome://extensions` (hoặc `edge://extensions`) và bấm **Tải lại (↻)**."
+            ].join("\n");
+            fs.mkdirSync("dist", { recursive: true });
+            fs.writeFileSync("dist/release-notes.md", body);
+          '
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ZIP_FILE="dist/Rewards_Helper-v${VERSION}.zip"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${ZIP_FILE}" --clobber
+            gh release edit "${GITHUB_REF_NAME}" --notes-file dist/release-notes.md
+          else
+            gh release create "${GITHUB_REF_NAME}" "${ZIP_FILE}" \
+              --title "Rewards Helper v${VERSION}" \
+              --notes-file dist/release-notes.md
+          fi

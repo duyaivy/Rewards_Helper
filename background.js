@@ -1,3 +1,7 @@
+if (typeof importScripts === 'function' && !globalThis.RewardsUpdateUtils) {
+  importScripts('update-utils.js');
+}
+
 const ALLOWED_DELAY_MODES = new Set(['immediate', 'fixed', 'random']);
 const ALLOWED_RUN_MODES = new Set(['auto_desktop', 'manual']);
 const ALLOWED_STEALTH_LEVELS = new Set(['light', 'balanced', 'strict']);
@@ -142,6 +146,10 @@ const DAILY_TASK_SETTLE_MS = 2500;
 const MAX_DAILY_SET_ITEMS = 5;
 const MAX_KEEP_EARNING_ITEMS = 12;
 const SESSION_STATE_KEY = 'sessionState';
+const UPDATE_CACHE_KEY = 'updateStatusCache';
+const DISMISSED_UPDATE_KEY = 'dismissedUpdateVersion';
+const UPDATE_FETCH_TIMEOUT_MS = 8000;
+let pendingUpdateCheckPromise = null;
 const TRENDING_CACHE_KEY = 'trendingTopicsCache';
 const TRENDING_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
 const RSS_FETCH_TIMEOUT_MS = 8000;
@@ -5692,6 +5700,101 @@ const openTabs = async (options = {}) => {
   }
 };
 
+async function fetchRemoteUpdateStatus(currentVersion, UpdateUtils) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timeoutId = ctrl ? setTimeout(() => ctrl.abort('timeout'), UPDATE_FETCH_TIMEOUT_MS) : null;
+  try {
+    const response = await fetch(UpdateUtils.UPDATE_MANIFEST_URL, {
+      cache: 'no-store',
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    if (!response || !response.ok) {
+      throw new Error(`HTTP ${response ? response.status : 'error'}`);
+    }
+    const payload = await response.json();
+    const normalized = UpdateUtils.normalizeUpdateManifest(payload, currentVersion, Date.now());
+    if (normalized.ok) {
+      await chrome.storage.local.set({ [UPDATE_CACHE_KEY]: normalized }).catch(() => {});
+    }
+    return normalized;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+async function checkForUpdate({ force = false } = {}) {
+  const UpdateUtils = globalThis.RewardsUpdateUtils;
+  const manifest = chrome.runtime.getManifest ? chrome.runtime.getManifest() : { version: '0.0.0' };
+  const currentVersion = manifest && manifest.version ? String(manifest.version) : '0.0.0';
+  if (!UpdateUtils) {
+    return { ok: false, hasUpdate: false, currentVersion, error: 'Thiếu module kiểm tra cập nhật.' };
+  }
+
+  let stored = {};
+  try {
+    stored = await chrome.storage.local.get([UPDATE_CACHE_KEY, DISMISSED_UPDATE_KEY]);
+  } catch (_err) {
+    stored = {};
+  }
+
+  const cached = stored[UPDATE_CACHE_KEY];
+  const dismissedVersion = stored[DISMISSED_UPDATE_KEY] || '';
+  const now = Date.now();
+
+  if (
+    !force &&
+    cached &&
+    cached.ok &&
+    cached.currentVersion === currentVersion &&
+    typeof cached.checkedAt === 'number' &&
+    now - cached.checkedAt >= 0 &&
+    now - cached.checkedAt < UpdateUtils.UPDATE_CHECK_TTL_MS
+  ) {
+    return UpdateUtils.applyDismissState(
+      {
+        ...cached,
+        hasUpdate: UpdateUtils.compareVersions(cached.latestVersion, currentVersion) > 0,
+        fromCache: true,
+      },
+      dismissedVersion
+    );
+  }
+
+  if (pendingUpdateCheckPromise && !force) {
+    const shared = await pendingUpdateCheckPromise;
+    return UpdateUtils.applyDismissState(shared, dismissedVersion);
+  }
+
+  const runFetch = fetchRemoteUpdateStatus(currentVersion, UpdateUtils)
+    .then((res) => ({ ...res, fromCache: false }))
+    .catch(() => ({
+      ok: false,
+      hasUpdate: false,
+      currentVersion,
+      error: 'Không thể kiểm tra bản cập nhật mới.',
+    }));
+
+  if (!force) {
+    pendingUpdateCheckPromise = runFetch;
+  }
+  try {
+    const result = await runFetch;
+    return UpdateUtils.applyDismissState(result, dismissedVersion);
+  } finally {
+    if (pendingUpdateCheckPromise === runFetch) {
+      pendingUpdateCheckPromise = null;
+    }
+  }
+}
+
+async function dismissUpdateVersion(version) {
+  const clean = String(version ?? '').trim().replace(/^v/i, '');
+  if (clean) {
+    await chrome.storage.local.set({ [DISMISSED_UPDATE_KEY]: clean });
+  }
+  return { success: true };
+}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (!sender || sender.id !== chrome.runtime.id) {
     return;
@@ -5784,6 +5887,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     })().catch(() => {
       sendResponse({ ok: false, topics: [], error: 'Không thể tải danh sách tin nóng hôm nay.' });
     });
+    return true;
+  }
+
+  if (request.action === 'checkForUpdate') {
+    checkForUpdate({ force: Boolean(request.force) })
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ ok: false, hasUpdate: false, error: 'Không thể kiểm tra cập nhật.' }));
+    return true;
+  }
+
+  if (request.action === 'dismissUpdate') {
+    dismissUpdateVersion(request.version)
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ success: false }));
     return true;
   }
 });

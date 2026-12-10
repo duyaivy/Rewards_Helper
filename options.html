@@ -537,6 +537,66 @@
       background: #FFEDD5;
       border-color: #FB923C;
     }
+    .nav-badge {
+      margin-left: auto;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #C2410C;
+      background: #FFF7ED;
+      border: 1px solid #FED7AA;
+    }
+    #sidebar-nav li a.active .nav-badge {
+      background: #F59E0B;
+      border-color: #F59E0B;
+      color: #1A1A1A;
+    }
+    .update-box {
+      padding: 16px;
+      margin-bottom: 22px;
+      background: #FAF7F2;
+      border: 1px solid #EAE4DA;
+      border-radius: 12px;
+    }
+    .update-box.has-update {
+      background: #FFF7ED;
+      border-color: #FED7AA;
+    }
+    .update-box.critical {
+      background: #FEF2F2;
+      border-color: #FECACA;
+    }
+    .update-box-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .update-box-head button {
+      margin-top: 0;
+    }
+    .update-box-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #1A1A1A;
+      margin-bottom: 3px;
+    }
+    .update-box.has-update .update-box-title { color: #9A3412; }
+    .update-box.critical .update-box-title { color: #991B1B; }
+    .update-box-desc {
+      font-size: 13px;
+      color: #6B6661;
+      line-height: 1.45;
+    }
+    .update-notes-list {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #57524C;
+    }
     @media (max-width: 760px) {
       body { flex-direction: column; height: auto; overflow: auto; }
       .sidebar { width: 100%; }
@@ -581,6 +641,7 @@
           <a href="#" data-section="about">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             <span>Giới thiệu</span>
+            <span id="aboutUpdateBadge" class="nav-badge" style="display:none;">Mới</span>
           </a>
         </li>
       </ul>
@@ -834,6 +895,23 @@
           <div class="meta-tile">
             <div class="meta-label">Tác giả</div>
             <p class="meta-value">duyaivy</p>
+          </div>
+        </div>
+        <div id="updateStatusBox" class="update-box">
+          <div class="update-box-head">
+            <div>
+              <div id="updateStatusTitle" class="update-box-title">Kiểm tra cập nhật</div>
+              <div id="updateStatusDesc" class="update-box-desc">Đang kiểm tra phiên bản mới từ GitHub...</div>
+            </div>
+            <button id="checkUpdateBtn" type="button" class="btn-secondary">Kiểm tra cập nhật</button>
+          </div>
+          <ul id="updateNotesList" class="update-notes-list" style="display:none;"></ul>
+          <div id="updateActionRow" class="button-row" style="display:none; margin-top: 12px;">
+            <button id="optionsDownloadUpdateBtn" type="button">Tải bản mới (.zip)</button>
+            <button id="optionsOpenReleaseBtn" type="button" class="btn-secondary">Xem trên GitHub ↗</button>
+          </div>
+          <div id="updateHowToHint" class="hint" style="display:none;">
+            Cách cập nhật: Giải nén file <code>.zip</code> vừa tải <strong>đè lên thư mục <code>Rewards_Helper</code> cũ</strong>, rồi vào <code>chrome://extensions</code> bấm <strong>Tải lại (↻)</strong> (giữ nguyên toàn bộ cài đặt).
           </div>
         </div>
         <div class="form-group">

@@ -124,6 +124,16 @@ const UI = {
       resetSeenBtn: document.getElementById('resetSeen'),
       edgeManualBanner: document.getElementById('edgeManualBanner'),
       optionsOpenEarnBtn: document.getElementById('optionsOpenEarnBtn'),
+      aboutUpdateBadge: document.getElementById('aboutUpdateBadge'),
+      updateStatusBox: document.getElementById('updateStatusBox'),
+      updateStatusTitle: document.getElementById('updateStatusTitle'),
+      updateStatusDesc: document.getElementById('updateStatusDesc'),
+      checkUpdateBtn: document.getElementById('checkUpdateBtn'),
+      updateNotesList: document.getElementById('updateNotesList'),
+      updateActionRow: document.getElementById('updateActionRow'),
+      optionsDownloadUpdateBtn: document.getElementById('optionsDownloadUpdateBtn'),
+      optionsOpenReleaseBtn: document.getElementById('optionsOpenReleaseBtn'),
+      updateHowToHint: document.getElementById('updateHowToHint'),
     };
     if (IS_EDGE && this.elements.edgeManualBanner) {
       this.elements.edgeManualBanner.style.display = 'flex';
@@ -500,6 +510,63 @@ const UI = {
       section.classList.toggle('active', section.id === sectionId);
     });
   },
+
+  renderUpdateStatus(data) {
+    const box = this.elements.updateStatusBox;
+    const titleEl = this.elements.updateStatusTitle;
+    const descEl = this.elements.updateStatusDesc;
+    const notesEl = this.elements.updateNotesList;
+    const actionRow = this.elements.updateActionRow;
+    const howToHint = this.elements.updateHowToHint;
+    const navBadge = this.elements.aboutUpdateBadge;
+    if (!box || !titleEl || !descEl) return;
+
+    box.classList.remove('has-update', 'critical');
+    if (notesEl) {
+      while (notesEl.firstChild) notesEl.removeChild(notesEl.firstChild);
+      notesEl.style.display = 'none';
+    }
+
+    if (!data || !data.ok) {
+      titleEl.textContent = 'Không thể kiểm tra cập nhật';
+      descEl.textContent = (data && data.error) || 'Vui lòng thử lại sau hoặc kiểm tra kết nối mạng.';
+      if (actionRow) actionRow.style.display = 'none';
+      if (howToHint) howToHint.style.display = 'none';
+      if (navBadge) navBadge.style.display = 'none';
+      return;
+    }
+
+    const checkedTime = data.checkedAt ? new Date(data.checkedAt).toLocaleString() : '';
+    if (data.hasUpdate) {
+      box.classList.add('has-update');
+      if (data.critical) box.classList.add('critical');
+      titleEl.textContent = data.critical
+        ? `Cập nhật khẩn cấp: v${data.latestVersion}`
+        : `Có phiên bản mới: v${data.latestVersion}`;
+      const datePart = data.publishedAt ? ` · Phát hành ${data.publishedAt}` : '';
+      descEl.textContent = `Bạn đang dùng v${data.currentVersion}${datePart}.`;
+
+      if (notesEl && Array.isArray(data.notes) && data.notes.length > 0) {
+        for (const note of data.notes) {
+          const li = document.createElement('li');
+          li.textContent = String(note);
+          notesEl.appendChild(li);
+        }
+        notesEl.style.display = 'block';
+      }
+      if (actionRow) actionRow.style.display = 'flex';
+      if (howToHint) howToHint.style.display = 'block';
+      if (navBadge) navBadge.style.display = 'inline-block';
+    } else {
+      titleEl.textContent = `Bạn đang dùng bản mới nhất (v${data.currentVersion})`;
+      descEl.textContent = checkedTime
+        ? `Đã kiểm tra lúc ${checkedTime}.`
+        : 'Chưa có bản phát hành mới hơn.';
+      if (actionRow) actionRow.style.display = 'none';
+      if (howToHint) howToHint.style.display = 'none';
+      if (navBadge) navBadge.style.display = 'none';
+    }
+  },
 };
 
 /**
@@ -546,6 +613,7 @@ const Storage = {
  */
 const App = {
   lastTrendingTopics: [],
+  lastUpdateStatus: null,
 
   async init() {
     UI.init();
@@ -588,8 +656,12 @@ const App = {
         requestAnimationFrame(() => {
           UI.elements.stealthSettingsPanelDiv.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
+      } else if (window.location.hash === '#about') {
+        const aboutLink = document.querySelector('#sidebar-nav a[data-section="about"]');
+        if (aboutLink) UI.switchSection(aboutLink);
       }
       this.loadTrendingPreview(false);
+      this.checkUpdate(false);
     } catch (error) {
       console.error('Failed to load settings:', error);
       UI.populateSettings({});
@@ -648,6 +720,21 @@ const App = {
 
     if (UI.elements.clearLogsBtn) UI.elements.clearLogsBtn.addEventListener('click', this.handleClearLogs.bind(this));
     if (UI.elements.resetSeenBtn) UI.elements.resetSeenBtn.addEventListener('click', this.handleResetSeenTopics.bind(this));
+    if (UI.elements.checkUpdateBtn) {
+      UI.elements.checkUpdateBtn.addEventListener('click', () => this.checkUpdate(true));
+    }
+    if (UI.elements.optionsDownloadUpdateBtn) {
+      UI.elements.optionsDownloadUpdateBtn.addEventListener('click', () => {
+        const url = this.lastUpdateStatus && (this.lastUpdateStatus.downloadUrl || this.lastUpdateStatus.releaseUrl);
+        if (url) chrome.tabs.create({ url, active: true });
+      });
+    }
+    if (UI.elements.optionsOpenReleaseBtn) {
+      UI.elements.optionsOpenReleaseBtn.addEventListener('click', () => {
+        const url = this.lastUpdateStatus && this.lastUpdateStatus.releaseUrl;
+        if (url) chrome.tabs.create({ url, active: true });
+      });
+    }
   },
 
   handleSidebarNav(e) {
@@ -880,6 +967,33 @@ const App = {
       console.error('Failed to reset seen topics:', error);
       UI.showStatus('Không thể đặt lại danh sách chủ đề đã dùng.', 4000, true);
     }
+  },
+
+  checkUpdate(force = false) {
+    if (!chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') return;
+    if (UI.elements.checkUpdateBtn) UI.elements.checkUpdateBtn.disabled = true;
+    if (force && UI.elements.updateStatusDesc) {
+      UI.elements.updateStatusDesc.textContent = 'Đang kiểm tra phiên bản mới từ GitHub...';
+    }
+    chrome.runtime.sendMessage({ action: 'checkForUpdate', force: Boolean(force) }, (response) => {
+      if (UI.elements.checkUpdateBtn) UI.elements.checkUpdateBtn.disabled = false;
+      if (chrome.runtime.lastError || !response) {
+        UI.renderUpdateStatus({ ok: false, error: 'Không thể kết nối nền để kiểm tra cập nhật.' });
+        if (force) UI.showStatus('Không thể kiểm tra cập nhật.', 3500, true);
+        return;
+      }
+      this.lastUpdateStatus = response;
+      UI.renderUpdateStatus(response);
+      if (force) {
+        if (!response.ok) {
+          UI.showStatus(response.error || 'Không thể kiểm tra cập nhật.', 3500, true);
+        } else if (response.hasUpdate) {
+          UI.showStatus(`Đã tìm thấy bản mới v${response.latestVersion}!`);
+        } else {
+          UI.showStatus(`Bạn đang dùng bản mới nhất (v${response.currentVersion}).`);
+        }
+      }
+    });
   },
 };
 

@@ -658,6 +658,81 @@
       line-height: 1.45;
       color: #9A3412;
     }
+    .update-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      background: #FFF7ED;
+      border: 1px solid #FED7AA;
+      border-radius: 12px;
+    }
+    .update-banner.critical {
+      background: #FEF2F2;
+      border-color: #FECACA;
+    }
+    .update-banner-main {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+    .update-banner-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #9A3412;
+      line-height: 1.25;
+    }
+    .update-banner.critical .update-banner-title { color: #991B1B; }
+    .update-banner-sub {
+      font-size: 11px;
+      color: #78350F;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .update-banner.critical .update-banner-sub { color: #7F1D1D; }
+    .update-banner-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .update-btn-primary, .update-btn-ghost, .update-btn-close {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .update-btn-primary {
+      padding: 4px 8px;
+      color: #FFFFFF;
+      background: #1A1A1A;
+      border: 1px solid #1A1A1A;
+    }
+    .update-btn-primary:hover { background: #33302E; }
+    .update-btn-ghost {
+      padding: 4px 7px;
+      color: #9A3412;
+      background: #FFFFFF;
+      border: 1px solid #FDBA74;
+    }
+    .update-btn-ghost:hover { background: #FFEDD5; }
+    .update-btn-close {
+      padding: 2px 6px;
+      color: #9A3412;
+      background: transparent;
+      border: none;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .update-btn-close:hover { background: rgba(154, 52, 18, 0.1); }
   </style>
 </head>
 <body>
@@ -689,6 +764,18 @@
     <div id="popupNotice" class="notice"></div>
 
     <section id="tab-run" class="tab-panel active">
+      <div id="updateBanner" class="update-banner" role="status" aria-live="polite">
+        <div class="update-banner-main">
+          <span id="updateBannerTitle" class="update-banner-title"></span>
+          <span id="updateBannerSub" class="update-banner-sub"></span>
+        </div>
+        <div class="update-banner-actions">
+          <button id="updateDownloadBtn" type="button" class="update-btn-primary">Tải ZIP</button>
+          <button id="updateDetailBtn" type="button" class="update-btn-ghost">Chi tiết</button>
+          <button id="updateDismissBtn" type="button" class="update-btn-close" title="Ẩn thông báo bản này" aria-label="Ẩn thông báo cập nhật">×</button>
+        </div>
+      </div>
+
       <div class="card" id="rewardsBox">
         <div class="rewards-header">
           <div class="rewards-title-wrap">

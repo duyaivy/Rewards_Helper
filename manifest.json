@@ -31,7 +31,8 @@
     "https://news.google.com/*",
     "https://vnexpress.net/*",
     "https://tuoitre.vn/*",
-    "https://dantri.com.vn/*"
+    "https://dantri.com.vn/*",
+    "https://raw.githubusercontent.com/duyaivy/Rewards_Helper/*"
   ],
   "options_page": "options.html"
 }

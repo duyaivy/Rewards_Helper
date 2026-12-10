@@ -123,11 +123,20 @@ document.addEventListener('DOMContentLoaded', () => {
   const saveTopicsBtn = document.getElementById('popupSaveTopicsBtn');
   const loadMockBtn = document.getElementById('popupLoadMockBtn');
 
+  // Update banner elements
+  const updateBanner = document.getElementById('updateBanner');
+  const updateBannerTitle = document.getElementById('updateBannerTitle');
+  const updateBannerSub = document.getElementById('updateBannerSub');
+  const updateDownloadBtn = document.getElementById('updateDownloadBtn');
+  const updateDetailBtn = document.getElementById('updateDetailBtn');
+  const updateDismissBtn = document.getElementById('updateDismissBtn');
+
   const LIVE_REWARDS_POLL_MS = 10000;
   let noticeTimer = null;
   let lastIsRunning = false;
   let liveRewardsPollId = null;
   let liveRewardsInFlight = false;
+  let currentUpdateStatus = null;
 
   function showNotice(message, type = 'info', duration = 3500) {
     if (!popupNotice) return;
@@ -659,6 +668,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function renderUpdateBanner(status) {
+    currentUpdateStatus = status && typeof status === 'object' ? status : null;
+    if (!updateBanner) return;
+    if (!status || !status.ok || !status.hasUpdate || status.isDismissed) {
+      updateBanner.style.display = 'none';
+      return;
+    }
+    updateBanner.classList.toggle('critical', Boolean(status.critical));
+    if (updateBannerTitle) {
+      updateBannerTitle.textContent = status.critical
+        ? `Cập nhật khẩn cấp v${status.latestVersion}`
+        : `Có bản mới v${status.latestVersion}`;
+    }
+    if (updateBannerSub) {
+      updateBannerSub.textContent =
+        Array.isArray(status.notes) && status.notes.length > 0
+          ? status.notes[0]
+          : `Đang dùng v${status.currentVersion} · Giải nén đè & Reload`;
+    }
+    if (updateDismissBtn) {
+      updateDismissBtn.style.display = status.critical ? 'none' : 'inline-block';
+    }
+    updateBanner.style.display = 'flex';
+  }
+
+  function requestUpdateCheck() {
+    chrome.runtime.sendMessage({ action: 'checkForUpdate', force: false }, (response) => {
+      if (chrome.runtime.lastError || !response) return;
+      renderUpdateBanner(response);
+    });
+  }
+
   // Initialize
   if (IS_EDGE && popupEdgeSettingsHint) {
     popupEdgeSettingsHint.style.display = 'block';
@@ -667,6 +708,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadAllSettings().then(() => requestTrendingTopics(false));
   requestStatus();
   requestRewardsStatus(false);
+  requestUpdateCheck();
 
   const pollInterval = 1000;
   const pollId = setInterval(requestStatus, pollInterval);
@@ -716,6 +758,33 @@ document.addEventListener('DOMContentLoaded', () => {
   if (edgeOpenEarnBtn) {
     edgeOpenEarnBtn.addEventListener('click', () => {
       chrome.tabs.create({ url: 'https://rewards.bing.com/earn', active: true });
+    });
+  }
+
+  if (updateDownloadBtn) {
+    updateDownloadBtn.addEventListener('click', () => {
+      const targetUrl = currentUpdateStatus && (currentUpdateStatus.downloadUrl || currentUpdateStatus.releaseUrl);
+      if (targetUrl) {
+        chrome.tabs.create({ url: targetUrl, active: true });
+      }
+    });
+  }
+
+  if (updateDetailBtn) {
+    updateDetailBtn.addEventListener('click', () => {
+      chrome.tabs.create({ url: chrome.runtime.getURL('options.html#about'), active: true });
+    });
+  }
+
+  if (updateDismissBtn) {
+    updateDismissBtn.addEventListener('click', () => {
+      const version = currentUpdateStatus && currentUpdateStatus.latestVersion;
+      if (updateBanner) updateBanner.style.display = 'none';
+      if (version) {
+        chrome.runtime.sendMessage({ action: 'dismissUpdate', version }, () => {
+          void chrome.runtime.lastError;
+        });
+      }
     });
   }
 
