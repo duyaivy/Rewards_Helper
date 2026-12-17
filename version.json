@@ -1,11 +1,12 @@
 {
-  "version": "1.4.2",
-  "downloadUrl": "https://github.com/duyaivy/Rewards_Helper/releases/download/v1.4.2/Rewards_Helper-v1.4.2.zip",
-  "releaseUrl": "https://github.com/duyaivy/Rewards_Helper/releases/tag/v1.4.2",
-  "publishedAt": "2026-12-10",
+  "version": "1.4.3",
+  "downloadUrl": "https://github.com/duyaivy/Rewards_Helper/releases/download/v1.4.3/Rewards_Helper-v1.4.3.zip",
+  "releaseUrl": "https://github.com/duyaivy/Rewards_Helper/releases/tag/v1.4.3",
+  "publishedAt": "2026-12-17",
   "critical": false,
   "notes": [
-    "Hiển thị số phiên bản hiện tại ngay trên đầu Popup (by duyaivy · v1.4.2)",
-    "Sửa lỗi kiểm thử tự động trong luồng phát hành GitHub Release"
+    "Hỗ trợ giao diện Microsoft Rewards mới (Next.js RSC tách chunk, ngôn ngữ tiếng Việt và mức 0/0 Desktop)",
+    "Đọc và tự động hoàn thành Chuỗi tìm kiếm Bing (0/1) khi tài khoản không có điểm tìm kiếm Desktop",
+    "Hiển thị chính xác 0/0 ✓ cho Keep earning khi không có thẻ điểm thêm và sửa lỗi treo chờ 14 giây"
   ]
 }
