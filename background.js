@@ -1083,8 +1083,51 @@ function normalizeKeepEarning(rawKeepEarning) {
       : 0);
   const remaining = Math.max(0, total - completed);
 
-  if (total === 0 && totalPoints === 0 && items.length === 0) return null;
-  return { totalPoints, earnedPoints, total, completed, remaining, items };
+  if (total === 0 && totalPoints === 0 && items.length === 0 && rawKeepEarning.known !== true) return null;
+  const out = { totalPoints, earnedPoints, total, completed, remaining, items };
+  if (rawKeepEarning.known === true) out.known = true;
+  return out;
+}
+
+/**
+ * Normalizes Bing Search Streak status (`Chuỗi tìm kiếm Bing`, e.g. `0/1` for +3 pts).
+ * @param {unknown} rawSearchStreak - Raw searchStreak status.
+ * @returns {object|null}
+ */
+function normalizeSearchStreak(rawSearchStreak) {
+  if (!rawSearchStreak || typeof rawSearchStreak !== 'object' || !rawSearchStreak.available) {
+    return null;
+  }
+  const total = typeof rawSearchStreak.total === 'number' && Number.isFinite(rawSearchStreak.total) && rawSearchStreak.total > 0
+    ? Math.floor(rawSearchStreak.total)
+    : 1;
+  const completed = typeof rawSearchStreak.completed === 'number' && Number.isFinite(rawSearchStreak.completed)
+    ? Math.min(total, Math.max(0, Math.floor(rawSearchStreak.completed)))
+    : 0;
+  const totalDays = typeof rawSearchStreak.totalDays === 'number' && Number.isFinite(rawSearchStreak.totalDays) && rawSearchStreak.totalDays > 0
+    ? Math.floor(rawSearchStreak.totalDays)
+    : 7;
+  const completedDays = typeof rawSearchStreak.completedDays === 'number' && Number.isFinite(rawSearchStreak.completedDays)
+    ? Math.min(totalDays, Math.max(0, Math.floor(rawSearchStreak.completedDays)))
+    : 0;
+  const todayPoints = typeof rawSearchStreak.todayPoints === 'number' && Number.isFinite(rawSearchStreak.todayPoints) && rawSearchStreak.todayPoints > 0
+    ? Math.floor(rawSearchStreak.todayPoints)
+    : 3;
+  const bonusPoints = typeof rawSearchStreak.bonusPoints === 'number' && Number.isFinite(rawSearchStreak.bonusPoints) && rawSearchStreak.bonusPoints > 0
+    ? Math.floor(rawSearchStreak.bonusPoints)
+    : 100;
+  return {
+    available: true,
+    total,
+    completed,
+    remaining: Math.max(0, total - completed),
+    completedDays,
+    totalDays,
+    todayPoints,
+    bonusPoints,
+    isEnabled: rawSearchStreak.isEnabled !== false,
+    destinationUrl: sanitizeDailySetUrl(rawSearchStreak.destinationUrl) || 'https://www.bing.com/?form=ML2PCO',
+  };
 }
 
 /**
@@ -1211,6 +1254,7 @@ function buildRewardsStatus(pointProgress, pointProgressMax, extra = {}) {
     dailySet: normalizeDailySet(extra.dailySet),
     keepEarning: normalizeKeepEarning(extra.keepEarning),
     visualSearch: normalizeVisualSearch(extra.visualSearch),
+    searchStreak: normalizeSearchStreak(extra.searchStreak),
     diag: extra.diag && typeof extra.diag === 'object' ? extra.diag : null,
     checkedAt: Date.now(),
   };
@@ -1450,13 +1494,16 @@ async function extractRewardsFromEarnPage() {
   const findDesktopInRoot = (rootEl) => {
     if (!rootEl) return null;
     const text = normText(rootEl);
-    const m = text.match(
-      /(?:Desktop\s+Bing\s+search|PC\s+search|Tìm\s+kiếm\s+(?:Bing\s+)?trên\s+(?:máy\s+tính|PC))[\s\S]{0,60}?(\d+)\s*\/\s*(\d+)/i
+    const desktopMatch = text.match(
+      /(?:Desktop\s+Bing\s+search|PC\s+search|Tìm\s+kiếm\s+(?:trên\s+)?Bing\s+trên\s+(?:máy\s+tính|PC)|Tìm\s+kiếm\s+(?:Bing\s+)?trên\s+(?:máy\s+tính|PC))[\s\S]{0,60}?(\d+)\s*\/\s*(\d+)/i
+    );
+    const m = desktopMatch || text.match(
+      /(?<!mobile\s)(?<!di\sđộng\s)(?:Bing\s+search(?!\s*streak)|Search\s+on\s+Bing(?!\s*streak)|Tìm\s+kiếm(?:\s+trên)?\s+Bing(?!\s*trong))[\s\S]{0,60}?(\d+)\s*\/\s*(\d+)/i
     );
     if (!m) return null;
     const progress = Number(m[1]);
     const max = Number(m[2]);
-    if (!Number.isFinite(max) || max <= 0) return null;
+    if (!Number.isFinite(max) || max < 0) return null;
 
     let todayPoints = null;
     const todayMatch = (document.body ? document.body.innerText : '').match(
@@ -1516,7 +1563,7 @@ async function extractRewardsFromEarnPage() {
   // Phase B: Daily Set Streak
   let dailySource = 'dom';
   let dailySet = null;
-  const dsBtn = findReactAriaButton(/daily\s*set\s*streak|chuỗi\s*bộ\s*hàng\s*ngày/i, 320);
+  const dsBtn = findReactAriaButton(/daily\s*set\s*streak|chuỗi\s*bộ\s*h[aàằ]ng\s*ngày/i, 320);
   const dsTriggerFound = Boolean(dsBtn);
 
   if (dsBtn) {
@@ -1591,6 +1638,7 @@ async function extractRewardsFromEarnPage() {
   );
 
   if (keHeading) {
+    const headingRatio = normText(keHeading.parentElement).match(/(?:Keep\s+earning|Tiếp\s+tục\s+kiếm\s+điểm)\s+(\d+)\s*\/\s*(\d+)/i);
     let keSection = keHeading.parentElement;
     for (let depth = 0; depth < 5 && keSection && keSection !== document.body; depth++) {
       if (keSection.querySelectorAll('a[href]').length > 0) break;
@@ -1603,12 +1651,16 @@ async function extractRewardsFromEarnPage() {
       keSection = keSection.parentElement;
     }
 
-    if (keSection && keSection !== document.body) {
-      const headerRatio = normText(keSection).match(/(?:Keep\s+earning|Tiếp\s+tục\s+kiếm\s+điểm)\s+(\d+)\s*\/\s*(\d+)/i);
-      const anchors = Array.from(keSection.querySelectorAll('a[href]'));
-      const items = [];
-      const seen = new Set();
+    const headerRatio = headingRatio || (
+      keSection && keSection !== document.body
+        ? normText(keSection).match(/(?:Keep\s+earning|Tiếp\s+tục\s+kiếm\s+điểm)\s+(\d+)\s*\/\s*(\d+)/i)
+        : null
+    );
+    const items = [];
+    const seen = new Set();
 
+    if (keSection && keSection !== document.body) {
+      const anchors = Array.from(keSection.querySelectorAll('a[href]'));
       for (const a of anchors) {
         const text = normText(a);
         const points = extractCardPoints(a, text);
@@ -1629,22 +1681,21 @@ async function extractRewardsFromEarnPage() {
         });
         if (items.length >= 12) break;
       }
-
-      if (items.length > 0 || headerRatio) {
-        keepSource = 'dom';
-        keepEarning = {
-          totalPoints: items.length > 0
-            ? items.reduce((acc, i) => acc + (i.points || 0), 0)
-            : (headerRatio ? Number(headerRatio[2]) : 0),
-          earnedPoints: items.length > 0
-            ? items.reduce((acc, i) => acc + (i.complete ? (i.points || 0) : 0), 0)
-            : (headerRatio ? Number(headerRatio[1]) : 0),
-          total: items.length,
-          completed: items.filter((i) => i.complete).length,
-          items,
-        };
-      }
     }
+
+    keepSource = 'dom';
+    keepEarning = {
+      totalPoints: items.length > 0
+        ? items.reduce((acc, i) => acc + (i.points || 0), 0)
+        : (headerRatio ? Number(headerRatio[2]) : 0),
+      earnedPoints: items.length > 0
+        ? items.reduce((acc, i) => acc + (i.complete ? (i.points || 0) : 0), 0)
+        : (headerRatio ? Number(headerRatio[1]) : 0),
+      total: items.length,
+      completed: items.filter((i) => i.complete).length,
+      items,
+      known: true,
+    };
   }
 
   // Phase D: Visual Search Streak (optional per account)
@@ -1659,6 +1710,33 @@ async function extractRewardsFromEarnPage() {
       completed: ratio ? Number(ratio[1]) : (isDone ? 1 : 0),
       total: ratio ? Number(ratio[2]) : 1,
       destinationUrl: vsBtn.href || '',
+    };
+  }
+
+  // Phase E: Bing Search Streak (e.g. "Chuỗi tìm kiếm Bing ... Tìm kiếm: 0/1")
+  let searchStreak = null;
+  const ssBtn = findReactAriaButton(/bing\s*search\s*streak|chuỗi\s*tìm\s*kiếm\s*bing/i, 320);
+  if (ssBtn) {
+    const txt = normText(ssBtn);
+    const ratio = txt.match(/(?:Search(?:es)?|Tìm\s*kiếm)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+    const dayMatch = txt.match(/(?:Day|Ngày)\s*(\d+)\s*\/\s*(\d+)/i);
+    const ptsMatch = txt.match(/\+(\d+)\b|\b(\d+)\s*(?:points?|điểm)/i);
+    const bonusMatch = txt.match(/\b(100|50)\b(?=\s*(?:Day|Ngày)\s*\d)/i);
+    const total = ratio ? Math.max(1, Number(ratio[2])) : 1;
+    const isDone = /\bcompleted\b|đã hoàn thành|hoàn tất/i.test(txt);
+    const completed = ratio ? Number(ratio[1]) : (isDone ? total : 0);
+    const totalDays = dayMatch ? Math.max(1, Number(dayMatch[2])) : 7;
+    const currentDayNum = dayMatch ? Number(dayMatch[1]) : 1;
+    searchStreak = {
+      available: true,
+      completed,
+      total,
+      completedDays: completed >= total ? Math.min(totalDays, currentDayNum) : Math.max(0, currentDayNum - 1),
+      totalDays,
+      todayPoints: ptsMatch ? Number(ptsMatch[1] || ptsMatch[2]) : 3,
+      bonusPoints: bonusMatch ? Number(bonusMatch[1]) : 100,
+      isEnabled: true,
+      destinationUrl: ssBtn.href || '',
     };
   }
 
@@ -1701,21 +1779,24 @@ async function extractRewardsFromEarnPage() {
 
   const diag = {
     desktopSource,
+    desktopKnown: Boolean(desktop),
     dailySource,
     keepSource,
     visualFound: Boolean(visualSearch),
+    searchStreakFound: Boolean(searchStreak),
     pbTriggerFound,
     dsTriggerFound,
   };
 
   if (desktop) {
-    return { ...desktop, dailySet, keepEarning, visualSearch, diag };
+    return { ...desktop, dailySet, keepEarning, visualSearch, searchStreak, diag };
   }
 
   if (
     (dailySet && (dailySet.total > 0 || (dailySet.items && dailySet.items.length > 0))) ||
-    (keepEarning && keepEarning.total > 0) ||
-    Boolean(visualSearch)
+    (keepEarning && (keepEarning.total > 0 || keepEarning.known)) ||
+    Boolean(visualSearch) ||
+    Boolean(searchStreak)
   ) {
     return {
       ok: true,
@@ -1725,6 +1806,7 @@ async function extractRewardsFromEarnPage() {
       dailySet,
       keepEarning,
       visualSearch,
+      searchStreak,
       diag,
     };
   }
@@ -1767,6 +1849,7 @@ async function getCachedRewardsStatusToday() {
             dailySet: cached.dailySet,
             keepEarning: cached.keepEarning,
             visualSearch: cached.visualSearch,
+            searchStreak: cached.searchStreak,
             diag: cached.diag,
           });
           normalized.checkedAt = cached.checkedAt;
@@ -1876,7 +1959,7 @@ function parseEarnHtmlRsc(html) {
     }
   }
 
-  const joined = chunks.join('\n');
+  const joined = chunks.join('');
   const lines = joined.split('\n');
 
   let desktop = null;
@@ -1884,9 +1967,11 @@ function parseEarnHtmlRsc(html) {
   const dailySeenByDate = Object.create(null);
   const keepItems = [];
   const keepSeen = new Set();
+  let hasKeepEarningCards = false;
   let visualMatch = null;
   let bestVisualLen = Infinity;
   let visualFallback = null;
+  let searchStreak = null;
 
   const collectRscChildrenText = (node, maxLen = 500) => {
     const parts = [];
@@ -1968,19 +2053,55 @@ function parseEarnHtmlRsc(html) {
       (node.type === 'pointbreakdown' && node.model && node.model.pointsCounters) ||
       node.pointsCounters;
     if (
-      !desktop &&
+      (!desktop || desktop.pointProgressMax === 0) &&
       counters &&
       typeof counters === 'object' &&
       counters.pc &&
       typeof counters.pc === 'object' &&
       typeof counters.pc.max === 'number' &&
-      counters.pc.max > 0
+      Number.isFinite(counters.pc.max) &&
+      counters.pc.max >= 0
     ) {
       desktop = {
         ok: true,
         pointProgress: typeof counters.pc.progress === 'number' ? counters.pc.progress : 0,
         pointProgressMax: counters.pc.max,
         todayPoints: typeof counters.totalPoints === 'number' ? counters.totalPoints : null,
+      };
+    }
+
+    // 1b) Bing Search Streak widget (`partner === 'bing'`)
+    if (
+      !searchStreak &&
+      node.type === 'streak' &&
+      node.model &&
+      node.model.streak &&
+      typeof node.model.streak === 'object' &&
+      node.model.streak.partner === 'bing'
+    ) {
+      const s = node.model.streak;
+      const total = typeof s.activitiesTotal === 'number' && Number.isFinite(s.activitiesTotal) && s.activitiesTotal > 0
+        ? Math.floor(s.activitiesTotal)
+        : 1;
+      const completed = s.isCurrentDayCompleted
+        ? total
+        : (typeof s.activitiesCompleted === 'number' && Number.isFinite(s.activitiesCompleted)
+          ? Math.min(total, Math.max(0, Math.floor(s.activitiesCompleted)))
+          : 0);
+      const dp = Array.isArray(s.dailyPoints) ? s.dailyPoints : [];
+      const dayIdx = typeof s.currentDay === 'number' && Number.isFinite(s.currentDay)
+        ? Math.min(Math.max(0, dp.length - 1), Math.max(0, Math.floor(s.currentDay)))
+        : 0;
+      searchStreak = {
+        available: true,
+        completed,
+        total,
+        completedDays: typeof s.completedDays === 'number' && Number.isFinite(s.completedDays) ? s.completedDays : 0,
+        totalDays: typeof s.totalDays === 'number' && Number.isFinite(s.totalDays) && s.totalDays > 0 ? s.totalDays : 7,
+        todayPoints: typeof dp[dayIdx] === 'number' ? dp[dayIdx] : 3,
+        bonusPoints: dp.length > 0 && typeof dp[dp.length - 1] === 'number' ? dp[dp.length - 1] : 100,
+        isEnabled: s.isEnabled !== false,
+        destinationUrl: cleanRscString(s.destinationUrl) || cleanRscString(s.sidePanelCtaUrl),
       };
     }
 
@@ -2017,6 +2138,7 @@ function parseEarnHtmlRsc(html) {
 
     // 3) Keep earning activityCards (strictly point-giving, non-DailySet)
     if (Array.isArray(node.activityCards)) {
+      hasKeepEarningCards = true;
       for (const card of node.activityCards) {
         if (!card || typeof card !== 'object') continue;
         if (typeof card.title !== 'string' || typeof card.destination !== 'string') continue;
@@ -2081,7 +2203,10 @@ function parseEarnHtmlRsc(html) {
       total: keepItems.length,
       completed: keepItems.filter((i) => i.complete).length,
       items: keepItems,
+      known: true,
     };
+  } else if (hasKeepEarningCards) {
+    keepEarning = { totalPoints: 0, earnedPoints: 0, total: 0, completed: 0, items: [], known: true };
   }
 
   return {
@@ -2089,6 +2214,7 @@ function parseEarnHtmlRsc(html) {
     dailySet,
     keepEarning,
     visualSearch: visualMatch || visualFallback,
+    searchStreak,
     chunkCount: chunks.length,
   };
 }
@@ -2212,6 +2338,7 @@ async function fetchRewardsStatusDirectly(signal) {
     let dailySet = parsed.dailySet;
     let keepEarning = parsed.keepEarning;
     const visualSearch = parsed.visualSearch;
+    const searchStreak = parsed.searchStreak;
     let availablePoints = null;
 
     if (!desktop || !dailySet || !keepEarning) {
@@ -2227,8 +2354,9 @@ async function fetchRewardsStatusDirectly(signal) {
     const hasAny =
       Boolean(desktop) ||
       Boolean(dailySet && (dailySet.total > 0 || (dailySet.items && dailySet.items.length > 0))) ||
-      Boolean(keepEarning && keepEarning.total > 0) ||
-      Boolean(visualSearch);
+      Boolean(keepEarning && (keepEarning.total > 0 || keepEarning.known)) ||
+      Boolean(visualSearch) ||
+      Boolean(searchStreak);
 
     if (!hasAny) {
       return {
@@ -2243,9 +2371,11 @@ async function fetchRewardsStatusDirectly(signal) {
       source: 'direct_fetch',
       chunkCount: parsed.chunkCount,
       hasDesktop: Boolean(desktop),
+      desktopKnown: Boolean(desktop),
       hasDailySet: Boolean(dailySet),
       hasKeepEarning: Boolean(keepEarning),
       hasVisualSearch: Boolean(visualSearch),
+      hasSearchStreak: Boolean(searchStreak),
     };
 
     const normalized = buildRewardsStatus(
@@ -2257,6 +2387,7 @@ async function fetchRewardsStatusDirectly(signal) {
         dailySet,
         keepEarning,
         visualSearch,
+        searchStreak,
         diag,
       }
     );
@@ -2279,6 +2410,14 @@ async function fetchRewardsStatusDirectly(signal) {
   }
 }
 
+function hasDesktopQuota(status) {
+  return Boolean(
+    status &&
+    status.ok &&
+    (status.pointProgressMax > 0 || (status.diag && status.diag.desktopKnown === true))
+  );
+}
+
 /**
  * Reads Rewards status using direct `fetch` first (Edge & Chrome safe), falling back to
  * waiting on the `rewards.bing.com/earn` tab for silent SSO and Chrome DOM scripting if needed.
@@ -2288,18 +2427,18 @@ async function fetchRewardsStatusDirectly(signal) {
  */
 async function scrapeRewardsDesktopFromTab(tabId, signal) {
   const directFirst = await fetchRewardsStatusDirectly(signal);
-  if (directFirst && directFirst.ok) {
+  if (hasDesktopQuota(directFirst)) {
     return directFirst;
   }
   if ((signal && signal.aborted) || tabClosedMidSession || stopRequested) {
     return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
   }
 
+  let bestPartial = directFirst && directFirst.ok ? directFirst : null;
   const deadline = Date.now() + REWARDS_SCRAPE_DEADLINE_MS;
   await waitForTabComplete(tabId, 5000, signal);
 
   let lastErrMsg = '';
-  let hydratedRetries = 0;
   let scriptingBlocked = false;
 
   while (Date.now() < deadline) {
@@ -2309,22 +2448,29 @@ async function scrapeRewardsDesktopFromTab(tabId, signal) {
 
     // Re-try direct fetch first on every iteration (succeeds immediately once tab finishes silent SSO)
     const direct = await fetchRewardsStatusDirectly(signal);
-    if (direct && direct.ok) {
+    if (hasDesktopQuota(direct)) {
       return direct;
+    }
+    if (direct && direct.ok) {
+      bestPartial = direct;
     }
     if ((signal && signal.aborted) || tabClosedMidSession || stopRequested) {
       return { ok: false, reason: 'aborted', error: 'Phiên đã dừng.' };
     }
 
-    if (direct && direct.reason === 'not_logged_in') {
-      if (deadline - Date.now() <= 1200) break;
-      await abortableSleep(1200, signal);
-      await waitForTabComplete(tabId, 3000, signal);
-      continue;
+    let isTabOnRewards = false;
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab && typeof tab.url === 'string' && tab.url) {
+        isTabOnRewards = new URL(tab.url).hostname.toLowerCase().endsWith('rewards.bing.com');
+      }
+    } catch (_tabErr) {
+      // Tab may still be initializing or navigating
     }
 
-    // Chrome-only fallback: if direct fetch returned 200 HTML but parse_empty, try DOM executeScript
-    if (!scriptingBlocked && direct && direct.reason === 'parse_empty') {
+    // Fallback to DOM extraction whenever the tab is on rewards.bing.com (even if direct fetch
+    // hit a 307 redirect or missed pc quota) or direct fetch returned parse_empty.
+    if (!scriptingBlocked && (isTabOnRewards || (direct && direct.reason === 'parse_empty'))) {
       try {
         const results = await chrome.scripting.executeScript({
           target: { tabId },
@@ -2338,31 +2484,22 @@ async function scrapeRewardsDesktopFromTab(tabId, signal) {
             dailySet: raw.dailySet,
             keepEarning: raw.keepEarning,
             visualSearch: raw.visualSearch,
+            searchStreak: raw.searchStreak,
             diag: raw.diag,
           });
-          await saveLastRewardsStatus(normalized);
-          console.log('[Rewards Helper] scrape OK:', raw.diag || {});
-          return normalized;
-        }
-
-        if (raw && raw.reason === 'sso_redirect') {
+          if (hasDesktopQuota(normalized)) {
+            await saveLastRewardsStatus(normalized);
+            console.log('[Rewards Helper] scrape OK:', raw.diag || {});
+            return normalized;
+          }
+          bestPartial = normalized;
+        } else if (raw && raw.reason === 'sso_redirect') {
           await abortableSleep(800, signal);
           await waitForTabComplete(tabId, 3000, signal);
           continue;
+        } else if (raw) {
+          lastErrMsg = (raw.diag && JSON.stringify(raw.diag)) || raw.error || raw.reason || '';
         }
-
-        if (raw && raw.diag && typeof raw.diag.textLen === 'number' && raw.diag.textLen < 80 && hydratedRetries < 2 && deadline - Date.now() > 3000) {
-          hydratedRetries++;
-          await abortableSleep(1000, signal);
-          continue;
-        }
-
-        console.warn('[Rewards Helper] scrape failed:', (raw && raw.diag) || (raw && raw.error) || 'unknown');
-        return {
-          ok: false,
-          reason: (raw && raw.reason) || 'not_logged_in',
-          error: (raw && raw.error) || 'Chưa đăng nhập Microsoft Rewards.',
-        };
       } catch (scriptErr) {
         lastErrMsg = scriptErr && scriptErr.message ? scriptErr.message : String(scriptErr || '');
         if (/cannot be scripted|extensions gallery/i.test(lastErrMsg)) {
@@ -2372,16 +2509,23 @@ async function scrapeRewardsDesktopFromTab(tabId, signal) {
       }
     }
 
-    if (deadline - Date.now() <= 800) break;
-    await abortableSleep(800, signal);
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 800) break;
+    await abortableSleep(Math.min(1000, remainingMs - 200), signal);
     await waitForTabComplete(tabId, 3000, signal);
+  }
+
+  if (bestPartial) {
+    await saveLastRewardsStatus(bestPartial);
+    console.warn('[Rewards Helper] Partial Rewards status only (no Desktop quota):', bestPartial.diag || {});
+    return bestPartial;
   }
 
   console.warn('[Rewards Helper] scrape timed out / SSO required:', lastErrMsg || 'deadline exceeded');
   return {
     ok: false,
     reason: 'not_logged_in',
-    error: 'Vui lòng đăng nhập Microsoft Rewards trên tab vừa mở rồi thử lại.',
+    error: 'Vui lòng đăng nhập Microsoft Rewards trên tab vừa mở rồi bấm Bắt đầu lại.',
   };
 }
 
@@ -2393,7 +2537,7 @@ async function scrapeRewardsDesktopFromTab(tabId, signal) {
  */
 async function checkRewardsDesktopInBackgroundTab() {
   const direct = await fetchRewardsStatusDirectly();
-  if (direct && direct.ok) {
+  if (hasDesktopQuota(direct)) {
     return direct;
   }
 
@@ -2401,7 +2545,9 @@ async function checkRewardsDesktopInBackgroundTab() {
   try {
     tempTab = await chrome.tabs.create({ url: REWARDS_EARN_URL, active: false });
     if (!tempTab || typeof tempTab.id !== 'number') {
-      return { ok: false, reason: 'network_error', error: 'Không thể mở trang Microsoft Rewards.' };
+      return direct && direct.ok
+        ? direct
+        : { ok: false, reason: 'network_error', error: 'Không thể mở trang Microsoft Rewards.' };
     }
     const status = await scrapeRewardsDesktopFromTab(tempTab.id);
     if (!status.ok && status.reason === 'not_logged_in') {
@@ -2409,7 +2555,9 @@ async function checkRewardsDesktopInBackgroundTab() {
     }
     return status;
   } catch (_err) {
-    return { ok: false, reason: 'network_error', error: 'Không thể kết nối Microsoft Rewards.' };
+    return direct && direct.ok
+      ? direct
+      : { ok: false, reason: 'network_error', error: 'Không thể kết nối Microsoft Rewards.' };
   } finally {
     if (tempTab && typeof tempTab.id === 'number') {
       await chrome.tabs.remove(tempTab.id).catch(() => {});
@@ -2450,6 +2598,7 @@ function refreshRewardsStatusSilently({ force = false } = {}) {
         ? sup.keepEarning
         : (cached && cached.ok ? cached.keepEarning : null);
       const visualSearch = cached && cached.ok ? cached.visualSearch : null;
+      const searchStreak = cached && cached.ok ? cached.searchStreak : null;
       const pointsPerSearch = cached && cached.ok && cached.pointsPerSearch
         ? cached.pointsPerSearch
         : undefined;
@@ -2463,6 +2612,7 @@ function refreshRewardsStatusSilently({ force = false } = {}) {
           dailySet,
           keepEarning,
           visualSearch,
+          searchStreak,
           diag: { source: 'live_api_poll' },
         }
       );
@@ -2472,7 +2622,7 @@ function refreshRewardsStatusSilently({ force = false } = {}) {
     }
 
     const direct = await fetchRewardsStatusDirectly();
-    if (direct && direct.ok) {
+    if (direct && direct.ok && (hasDesktopQuota(direct) || !hasDesktopQuota(cached))) {
       lastLiveRefreshAt = Date.now();
       return direct;
     }
@@ -5115,6 +5265,7 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
   const attemptedDailyKeys = new Set();
   const attemptedKeepKeys = new Set();
   let attemptedVisualSearch = false;
+  let attemptedSearchStreak = false;
   let localSeen = normalizeSeenTopics(seenTopicsInput);
   let pendingLoadWaiter = null;
 
@@ -5133,7 +5284,7 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         if (stopRequested || tabClosedMidSession) break;
         rewards = await fetchRewardsStatusDirectly(signal);
         if (stopRequested || tabClosedMidSession) break;
-        if (!rewards || !rewards.ok) {
+        if (!hasDesktopQuota(rewards)) {
           try {
             await chrome.tabs.update(tabId, { url: REWARDS_EARN_URL });
           } catch (_navErr) {
@@ -5288,7 +5439,7 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         if (stopRequested || tabClosedMidSession) break;
         const refreshed = await fetchRewardsStatusDirectly(signal);
         if (stopRequested || tabClosedMidSession) break;
-        if (refreshed && refreshed.ok) {
+        if (hasDesktopQuota(refreshed)) {
           rewards = refreshed;
         } else {
           try {
@@ -5306,15 +5457,31 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         }
       }
 
+      const streakSearchNeed =
+        !attemptedSearchStreak &&
+        rewards.searchStreak &&
+        rewards.searchStreak.available &&
+        rewards.searchStreak.isEnabled !== false &&
+        rewards.searchStreak.remaining > 0
+          ? Math.min(3, rewards.searchStreak.remaining)
+          : 0;
+      const searchCountNeeded = rewards.remainingSearches > 0
+        ? rewards.remainingSearches
+        : streakSearchNeed;
+
       // Guard: if Desktop search cap wasn't readable and nothing ran, leave tab open quietly
-      if (rewards.pointProgressMax === 0 && executedTopics.length === 0) {
-        keepTabOpenForLogin = true;
-        console.warn('[Rewards Helper] Could not read Desktop search quota (diag):', rewards.diag || {});
+      if (rewards.pointProgressMax === 0 && streakSearchNeed === 0 && executedTopics.length === 0) {
+        if (!(rewards.diag && rewards.diag.desktopKnown)) {
+          keepTabOpenForLogin = true;
+          console.warn('[Rewards Helper] Could not read Desktop search quota (diag):', rewards.diag || {});
+        } else {
+          console.log('[Rewards Helper] Desktop search quota is 0/0 today:', rewards.diag || {});
+        }
         break;
       }
 
-      // Phase 4: Free Bing searches until Desktop quota is satisfied
-      if (rewards.isCompleted || rewards.remainingSearches <= 0) {
+      // Phase 4: Free Bing searches until Desktop quota or Bing Search Streak is satisfied
+      if ((rewards.remainingSearches <= 0 && streakSearchNeed <= 0) || searchCountNeeded <= 0) {
         if (edgeManualSkippedDaily > 0 || edgeManualSkippedKeep > 0) {
           keepTabOpenForManual = true;
           await chrome.tabs.update(tabId, { active: true }).catch(() => {});
@@ -5322,7 +5489,7 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
         break;
       }
 
-      if (hasRunFreeSearchBatch && rewards.pointProgress <= previousPointProgress) {
+      if (hasRunFreeSearchBatch && rewards.pointProgressMax > 0 && rewards.pointProgress <= previousPointProgress) {
         // Points did not advance (e.g. Bing search cooldown); avoid looping
         console.warn('[Rewards Helper] Điểm Desktop không tăng thêm (có thể đang bị Bing cooldown 15 phút). Dừng phiên an toàn.');
         sessionPhase = 'checking';
@@ -5333,7 +5500,17 @@ async function runAutoDesktopSession(settings, seenTopicsInput, executedTopics, 
       }
       previousPointProgress = rewards.pointProgress;
 
-      const effectiveSettings = await resolveTopicPoolSettings(settings, rewards.remainingSearches);
+      if (rewards.remainingSearches <= 0 && streakSearchNeed > 0) {
+        attemptedSearchStreak = true;
+        const streakUrl = rewards.searchStreak && rewards.searchStreak.destinationUrl;
+        if (streakUrl) {
+          await chrome.tabs.update(tabId, { url: streakUrl }).catch(() => {});
+          await waitForTabComplete(tabId, 4000, signal);
+          if (stopRequested || tabClosedMidSession) break;
+        }
+      }
+
+      const effectiveSettings = await resolveTopicPoolSettings(settings, searchCountNeeded);
       const selection = selectSearchTopics(effectiveSettings, topics || {}, localSeen);
       if (selection.rotated) {
         rotated = true;

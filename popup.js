@@ -376,6 +376,10 @@ document.addEventListener('DOMContentLoaded', () => {
         keepEarningBadge.textContent = '--';
         keepEarningBadge.classList.remove('done');
         keepEarningInfo.textContent = isEdge ? 'Bấm tay trên Edge' : 'Ưu tiên các thẻ có điểm';
+      } else if (ke.total === 0 && ke.totalPoints === 0) {
+        keepEarningBadge.textContent = '0/0 ✓';
+        keepEarningBadge.classList.add('done');
+        keepEarningInfo.textContent = 'Hôm nay không có thẻ điểm thêm';
       } else {
         const allKeDone = ke.remaining === 0 && (ke.total > 0 || ke.totalPoints > 0);
         if (ke.totalPoints > 0) {
@@ -434,32 +438,52 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (openRewardsBtn) openRewardsBtn.style.display = 'none';
+    const desktopKnown = Boolean(res.pointProgressMax > 0 || (res.diag && res.diag.desktopKnown));
+    const ss = res.searchStreak && res.searchStreak.available ? res.searchStreak : null;
+    const useSearchStreak = res.pointProgressMax <= 0 && Boolean(ss);
+
     if (rewardsScore) {
-      rewardsScore.textContent = res.pointProgressMax > 0
-        ? `${res.pointProgress} / ${res.pointProgressMax}`
-        : '-- / --';
+      rewardsScore.textContent = useSearchStreak
+        ? `${ss.completed} / ${ss.total}`
+        : (desktopKnown ? `${res.pointProgress} / ${res.pointProgressMax}` : '-- / --');
     }
 
-    const pct = res.pointProgressMax > 0
-      ? Math.min(100, Math.round((res.pointProgress / res.pointProgressMax) * 100))
-      : 0;
+    const pct = useSearchStreak
+      ? Math.min(100, Math.round((ss.completed / Math.max(1, ss.total)) * 100))
+      : (res.pointProgressMax > 0
+        ? Math.min(100, Math.round((res.pointProgress / res.pointProgressMax) * 100))
+        : 0);
     if (rewardsProgressWrap) rewardsProgressWrap.style.display = 'block';
     if (rewardsProgressBar) {
       rewardsProgressBar.style.width = `${pct}%`;
-      rewardsProgressBar.classList.toggle('done', Boolean(res.isCompleted));
+      rewardsProgressBar.classList.toggle('done', useSearchStreak ? ss.remaining === 0 : Boolean(res.isCompleted));
     }
 
     if (rewardsRemainBadge) {
-      if (res.pointProgressMax > 0) {
+      if (useSearchStreak) {
         rewardsRemainBadge.style.display = 'inline-block';
-        rewardsRemainBadge.textContent = res.isCompleted ? 'Hoàn thành ✓' : `Còn ${res.remainingSearches} lượt`;
+        rewardsRemainBadge.textContent = ss.remaining === 0
+          ? `Chuỗi ${ss.completed}/${ss.total} ✓`
+          : `Chuỗi: còn ${ss.remaining} lượt`;
+      } else if (desktopKnown) {
+        rewardsRemainBadge.style.display = 'inline-block';
+        rewardsRemainBadge.textContent = res.isCompleted
+          ? 'Hoàn thành ✓'
+          : (res.pointProgressMax > 0 ? `Còn ${res.remainingSearches} lượt` : '0 lượt');
       } else {
         rewardsRemainBadge.style.display = 'none';
       }
     }
 
-    if (res.pointProgressMax <= 0) {
-      rewardsInfo.textContent = 'Đã kiểm tra Daily Set (chưa đọc được điểm Desktop).';
+    if (useSearchStreak) {
+      const dayLabel = Math.min(ss.totalDays || 7, (ss.completedDays || 0) + (ss.remaining > 0 ? 1 : 0));
+      rewardsInfo.textContent = ss.remaining === 0
+        ? `Đã xong Chuỗi tìm kiếm Bing hôm nay (${ss.completedDays}/${ss.totalDays || 7} ngày · mốc ${ss.bonusPoints || 100}đ).`
+        : `Chuỗi tìm kiếm Bing: cần ${ss.remaining} lượt (+${ss.todayPoints || 3}đ · ngày ${dayLabel}/${ss.totalDays || 7}, mốc ${ss.bonusPoints || 100}đ).`;
+    } else if (res.pointProgressMax <= 0) {
+      rewardsInfo.textContent = desktopKnown
+        ? 'Microsoft Rewards trả về 0/0 điểm tìm kiếm Desktop hôm nay (chế độ Nhiệm vụ/Bạc hoặc đã hết lượt).'
+        : 'Đã kiểm tra Daily Set (chưa đọc được điểm Desktop).';
     } else if (res.isCompleted) {
       rewardsInfo.textContent = 'Bạn đã hoàn thành chỉ tiêu tìm kiếm Desktop hôm nay!';
     } else {
